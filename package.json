@@ -1,6 +1,6 @@
 {
   "name": "interviewclaudepilte",
-  "version": "1.0.6",
+  "version": "1.0.7",
   "description": "InterviewClaudePilte — real-time interview assistant with editable APIs, editable transcript and a built-in remote Coach Console (LAN bridge with live latency)",
   "author": "Shivani Babar",
   "license": "MIT",
@@ -19,6 +19,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^0.14.0",
     "@google/generative-ai": "^0.2.0",
+    "@ricky0123/vad-web": "^0.0.31",
     "clsx": "^2.0.0",
     "electron-store": "^8.1.0",
     "electron-updater": "^6.1.0",
