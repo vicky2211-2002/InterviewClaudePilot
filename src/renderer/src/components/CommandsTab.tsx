@@ -69,18 +69,18 @@ const SECONDARY: Row[] = [
     description: 'Relaunch the app if it was quit via Ctrl+Q within the last 30 minutes.',
   },
   {
-    keys: ['Ctrl', 'Shift', 'â†‘', 'or', 'â†“'],
+    keys: ['Ctrl', 'Shift', '↑', 'or', '↓'],
     title: 'Scroll / Navigate Answers',
     description:
       "Scroll the current answer vertically. At the top or bottom, the same keys navigate to the previous (Up) or next (Down) answer.",
   },
   {
-    keys: ['Ctrl', 'Shift', 'â†', 'or', 'â†’'],
-    title: 'Scroll Answers â€” Horizontal',
+    keys: ['Ctrl', 'Shift', '←', 'or', '→'],
+    title: 'Scroll Answers — Horizontal',
     description: 'Scroll the current answer horizontally when a horizontal scrollbar is present.',
   },
   {
-    keys: ['Ctrl', 'â†', 'or', 'â†’'],
+    keys: ['Ctrl', '←', 'or', '→'],
     title: 'Move App Horizontally',
     description: "Adjust the application's position left or right on your screen.",
   },
