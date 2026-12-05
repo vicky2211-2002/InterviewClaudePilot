@@ -41,7 +41,7 @@
 
 All phases completed. The repository now contains:
 
-* A **rebuilt Electron overlay app** (`InterviewClaudePilte`) that matches the reference app’s layout and behavior.
+* A **rebuilt Electron overlay app** (`InterviewClaudePilte`) that matches the reference app's layout and behavior.
 * **Full QA verification scripts** (`tools/`) for CDP smoke, audio/e2e tests, mock provider, win visibility, etc.
 * **Documentation:** `README.md`, `ENGINEERING_GUIDE.md`, updated `CLAUDE.md`, this plan (shipped), `AGENT_SKILLS_SETUP.md` (has addendum).
 * **Installer built** (`release/InterviewClaudePilte Setup 1.0.3.exe`, ~212 MB). Full mock interview passes end-to-end (3 rounds x 10 questions, 30/30 streamed answers via the real ask pipeline against a local mock provider, Nov 2026).
