@@ -57,6 +57,9 @@ let bridgeActive = false;
 // coaches even if the overlay window is hidden or reloaded.
 let answerLog: PublicAnswer[] = [];
 
+// Keep reference to display metrics listener for cleanup
+let onDisplayMetricsChanged: ((event: any, display: any, changedMetrics: string[]) => void) | null = null;
+
 const appStartedAt = Date.now();
 
 // ---------------------------------------------------------------------------
@@ -1079,11 +1082,12 @@ app.whenReady().then(async () => {
   }
 
   // Keep the overlay aligned with the primary display when it changes.
-  screen.on('display-metrics-changed', () => {
+  onDisplayMetricsChanged = (_event: any, display: any, _changedMetrics: string[]) => {
     if (!mainWindow) return;
-    const display = screen.getPrimaryDisplay();
-    mainWindow.setBounds({ x: display.workArea.x, y: display.workArea.y, ...display.workAreaSize });
-  });
+    const primaryDisplay = screen.getPrimaryDisplay();
+    mainWindow.setBounds({ x: primaryDisplay.workArea.x, y: primaryDisplay.workArea.y, ...primaryDisplay.workAreaSize });
+  };
+  screen.on('display-metrics-changed', onDisplayMetricsChanged);
 
   console.log('[Main] ready — overlay window created');
 });
@@ -1092,9 +1096,28 @@ app.on('window-all-closed', () => {
   // Keep running in tray unless the user quits explicitly.
 });
 
-app.on('will-quit', () => {
+app.on('will-quit', async () => {
   globalShortcut.unregisterAll();
-  if (bridge) void bridge.stop();
+  // Clean up display metrics listener
+  if (onDisplayMetricsChanged) {
+    screen.removeListener('display-metrics-changed', onDisplayMetricsChanged);
+    onDisplayMetricsChanged = null;
+  }
+  
+  // Stop coach bridge
+  if (bridge) {
+    await bridge.stop();
+  }
+  
+  // Shutdown whisper transcriber
+  if (whisperTranscriber) {
+    await whisperTranscriber.shutdown();
+  }
+  
+  // Stop listening if active
+  if (isListening) {
+    isListening = false;
+  }
 });
 
 app.on('second-instance', () => {
