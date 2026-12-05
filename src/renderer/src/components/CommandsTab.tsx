@@ -39,6 +39,11 @@ const SECONDARY: Row[] = [
     description: 'Toggles live transcription (loopback audio + microphone). MUST be ON for answers to work.',
   },
   {
+    keys: ['Ctrl', 'Shift', 'T'],
+    title: 'Force Transcribe Now',
+    description: 'Manually trigger transcription of current audio buffer. Use in meetings when auto-transcription misses short questions.',
+  },
+  {
     keys: ['Ctrl', 'H'],
     title: 'Take Screenshot (×10 max)',
     description: 'Capture current screen. Press multiple times for multi-image context (up to 10). Toast shows count. Used by "Analyse Screen" and chat with "Use Screen".',

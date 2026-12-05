@@ -38,6 +38,7 @@ const api = {
   sendAudioChunk: (pcm: ArrayBuffer) => ipcRenderer.send('audio-chunk', pcm),
   startListening: () => ipcRenderer.invoke('start-listening'),
   stopListening: () => ipcRenderer.invoke('stop-listening'),
+  forceTranscribe: () => ipcRenderer.invoke('force-transcribe'),
   onTranscript: (cb: (segments: TranscriptSegment[]) => void) => subscribe('transcript-update', cb),
   onAudioLevel: (cb: (level: number) => void) => subscribe('audio-level', cb),
   onWhisperStatus: (cb: (status: WhisperStatus) => void) => subscribe('whisper-status', cb),

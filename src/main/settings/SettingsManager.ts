@@ -45,6 +45,9 @@ const DEFAULT_SETTINGS: Settings = {
   transcriptionApiModel: 'whisper-1',
   transcriptionProfiles: [],
   selectedTranscriptionProfile: '',
+  // Transcription sensitivity (for meeting audio)
+  transcriptionBufferMs: 1500, // Buffer target in ms (default 1500)
+  transcriptionSilenceThreshold: 0.001, // Silence threshold (default 0.001)
 
   // Ultra Mode / Stealth — defaults match reference app (invisible on screen share)
   ultraModeEnabled: true,

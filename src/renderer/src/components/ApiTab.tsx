@@ -500,6 +500,32 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
                 ))}
               </select>
             </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Buffer target (ms)</label>
+              <input
+                type="number"
+                className="field"
+                min="500"
+                max="5000"
+                step="100"
+                value={settings.transcriptionBufferMs ?? 1500}
+                onChange={(event) => onUpdate({ transcriptionBufferMs: parseInt(event.target.value) || 1500 })}
+              />
+              <p className="mt-1.5 text-[11px] text-gray-400">Lower = faster transcription (1500ms default). Increase if transcript is fragmented.</p>
+            </div>
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Silence threshold</label>
+              <input
+                type="number"
+                className="field"
+                min="0.0001"
+                max="0.01"
+                step="0.0001"
+                value={settings.transcriptionSilenceThreshold ?? 0.001}
+                onChange={(event) => onUpdate({ transcriptionSilenceThreshold: parseFloat(event.target.value) || 0.001 })}
+              />
+              <p className="mt-1.5 text-[11px] text-gray-400">Lower = more sensitive (0.001 default). Increase if picking up background noise.</p>
+            </div>
           </div>
         ) : (
           <div className="mt-4 space-y-3">

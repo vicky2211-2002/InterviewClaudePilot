@@ -26,12 +26,19 @@ export class WhisperTranscriber extends EventEmitter {
   private isProcessing = false;
   private audioBuffer: Buffer[] = [];
   private bufferDuration = 0;
-  private readonly BUFFER_TARGET_MS = 3000;
-  private readonly SAMPLE_RATE = 16000;
-  private readonly BYTES_PER_SAMPLE = 2;
+  private SAMPLE_RATE = 16000;
+  private BYTES_PER_SAMPLE = 2;
   private segmentId = 0;
   private languageCode = 'en';
   private downloading: Promise<string> | null = null;
+
+  // Configurable via settings
+  private get bufferTargetMs(): number {
+    return this.settings.transcriptionBufferMs ?? 1500;
+  }
+  private get silenceThreshold(): number {
+    return this.settings.transcriptionSilenceThreshold ?? 0.001;
+  }
 
   onTranscript: ((segment: TranscriptSegment) => void) | null = null;
   onStatus: ((status: { status: 'loading' | 'ready' | 'error'; progress?: number; error?: string; model?: string }) => void) | null = null;
@@ -319,9 +326,15 @@ export class WhisperTranscriber extends EventEmitter {
       this.bufferDuration -= (dropped.length / this.BYTES_PER_SAMPLE / this.SAMPLE_RATE) * 1000;
     }
 
-    if (this.bufferDuration >= this.BUFFER_TARGET_MS) {
+    if (this.bufferDuration >= this.bufferTargetMs) {
       await this.transcribeBuffer();
     }
+  }
+
+  /** Force transcription of current buffer regardless of duration — for manual trigger in meetings. */
+  async forceTranscribe(): Promise<void> {
+    if (!this.isInitialized || this.isProcessing || this.audioBuffer.length === 0) return;
+    await this.transcribeBuffer();
   }
 
   private async transcribeBuffer(): Promise<void> {
@@ -370,7 +383,7 @@ export class WhisperTranscriber extends EventEmitter {
     }
   }
 
-  /** RMS of 16-bit PCM below ~ -50 dBFS is treated as silence. */
+  /** RMS of 16-bit PCM below ~ -60 dBFS is treated as silence (configurable via settings). */
   private isSilent(pcm: Buffer): boolean {
     const samples = Math.floor(pcm.length / 2);
     if (samples === 0) return true;
@@ -384,7 +397,7 @@ export class WhisperTranscriber extends EventEmitter {
       counted += 1;
     }
     const rms = Math.sqrt(sum / counted);
-    return rms < 0.004;
+    return rms < this.silenceThreshold;
   }
 
   private runWhisper(binary: string, modelPath: string, wavFile: string): Promise<string> {
@@ -456,7 +469,12 @@ export class WhisperTranscriber extends EventEmitter {
   }
 
   private detectSpeaker(text: string): 'interviewer' | 'candidate' | 'system' {
-    const questionPatterns = [/\?$/, /^(what|how|why|when|where|who|which|can you|could you|tell me|describe)\b/i];
+    const questionPatterns = [
+      /\?$/, 
+      /^(what|how|why|when|where|who|which|can you|could you|tell me|describe|explain|define)\b/i,
+      /^(introduce yourself|walk me through|give me an example|what is your|what are your)\b/i,
+      /\b(?:experience|background|project|role|responsibility|challenge|strength|weakness)\b/i
+    ];
     return questionPatterns.some((p) => p.test(text)) ? 'interviewer' : 'candidate';
   }
 

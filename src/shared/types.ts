@@ -131,6 +131,9 @@ export interface Settings {
   transcriptionApiModel: string;
   transcriptionProfiles: TranscriptionProfile[];
   selectedTranscriptionProfile: string;
+  // Transcription sensitivity (for meeting audio)
+  transcriptionBufferMs: number; // Buffer target in ms (default 1500)
+  transcriptionSilenceThreshold: number; // Silence threshold (default 0.001)
 
   // Ultra Mode / Stealth
   ultraModeEnabled: boolean;
@@ -298,6 +301,7 @@ export interface ElectronAPI {
   sendAudioChunk: (pcm: ArrayBuffer) => void;
   startListening: () => Promise<{ success: boolean; error?: string }>;
   stopListening: () => Promise<void>;
+  forceTranscribe: () => Promise<{ success: boolean; error?: string }>;
   onTranscript: (callback: (segments: TranscriptSegment[]) => void) => () => void;
   onAudioLevel: (callback: (level: number) => void) => () => void;
   onWhisperStatus: (callback: (status: WhisperStatus) => void) => () => void;

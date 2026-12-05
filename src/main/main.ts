@@ -712,6 +712,17 @@ function registerShortcuts() {
   bind('CommandOrControl+[', () => command({ type: 'opacity', delta: -0.05 }));
   bind('CommandOrControl+]', () => command({ type: 'opacity', delta: 0.05 }));
   bind('CommandOrControl+Shift+L', () => command({ type: 'toggle-listening' }));
+  bind('CommandOrControl+Shift+T', () => {
+    if (isListening) {
+      void whisperTranscriber.forceTranscribe().then(() => {
+        toast('Manual transcription triggered', 'info');
+      }).catch((err) => {
+        toast(`Force transcribe failed: ${err?.message || err}`, 'error');
+      });
+    } else {
+      toast('Start listening first (Ctrl+Shift+L)', 'error');
+    }
+  });
 }
 
 function showWindow() {
@@ -810,6 +821,20 @@ function setupIPC() {
   ipcMain.handle('stop-listening', () => {
     isListening = false;
     send('ui-command', { type: 'listening', active: false });
+  });
+
+  // Manual transcription trigger - forces transcription of current buffer
+  ipcMain.handle('force-transcribe', async () => {
+    if (!isListening) {
+      return { success: false, error: 'Not listening. Start listening first.' };
+    }
+    try {
+      await whisperTranscriber.forceTranscribe();
+      return { success: true };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { success: false, error: message };
+    }
   });
 
   // AI ------------------------------------------------------------------
