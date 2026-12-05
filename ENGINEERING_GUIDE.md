@@ -411,10 +411,10 @@ v1.1.0 has no migration of its own → absent keys fall back to the defaults via
 `Ctrl+Enter` answer · `Ctrl+Shift+Enter` analyse screen · `Ctrl+Alt+Enter` chat ·
 `Ctrl+R` reset · `Ctrl+Shift+L` listening · `Ctrl+H` screenshot · `Ctrl+Delete`
 delete screenshot · `Ctrl+\` show/hide window · `Ctrl+Q` quit ·
-`Ctrl+Shift+Alt+O` restore · `Ctrl+Shift+" "˜/" "/" Â/" "™` scroll · `Ctrl+" Â/" "™` move ·
-`Ctrl+[/]` opacity. `Ctrl+" Â/" "™` slides the overlay via
+`Ctrl+Shift+Alt+O` restore · `Ctrl+Shift+" "˜/" "/" Â/" "™` scroll · `Ctrl+" Â/" "™` move ·
+`Ctrl+[/]` opacity. `Ctrl+" Â/" "™` slides the overlay via
 `transform: translateX(offset)` with a 120 ms ease-out transition (the old
-`padding-left` could not go negative, so Ctrl+" Â never rendered → fixed in
+`padding-left` could not go negative, so Ctrl+" Â never rendered → fixed in
 v1.2.8). Travel is clamped to **±75% of the screen work-area width** in the
 `move-x` IPC handler (`maxHorizontalOffset()`).
 
