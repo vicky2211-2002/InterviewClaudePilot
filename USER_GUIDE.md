@@ -23,22 +23,41 @@ for install/update/troubleshooting see [INSTALL_UPDATE.md](./INSTALL_UPDATE.md).
 1. **Install** â€” download the installer from the GitHub release (see
    [INSTALL_UPDATE.md](./INSTALL_UPDATE.md); Windows 10/11 x64, per-user, no admin needed).
 2. On first launch the **API** tab opens automatically.
-3. **AI provider** â€” either:
+3. **CRITICAL: System Audio Setup for Meetings (Teams/Zoom/Meet)**
+   
+   **The app captures system audio via loopback.** On many laptops (especially gaming laptops like ASUS ROG, Dell XPS, Lenovo Legion with Realtek/Intel SST drivers), loopback capture fails — you'll hear audio but the app captures silence.
+   
+   **Fix: Install VB-Cable (Virtual Audio Cable) — works 100% on all Windows machines**
+   1. Download: https://vb-audio.com/Cable/ → `VB-CABLE_Driver_Pack43.zip`
+   2. Install → Restart Windows
+   3. **Windows Sound Settings** (Right-click speaker icon → Sound settings):
+      - **Output device**: `CABLE Input (VB-Audio Virtual Cable)`
+      - **Input device**: `CABLE Output (VB-Audio Virtual Cable)`
+   4. **Meeting App (Teams/Zoom/Meet)**:
+      - **Speaker**: `CABLE Input`
+      - **Microphone**: `CABLE Output` (or your physical mic)
+   5. **App Settings → API → Audio Sources**:
+      - ✅ **System audio** (interviewer/call output) → Select `CABLE Output`
+      - ✅ **Microphone** (your voice) → Select your physical mic
+   
+   **Alternative**: Enable "Stereo Mix" in Windows Recording devices (if available).
+
+4. **AI provider** â€” either:
    - **Custom API** (recommended): any OpenAI-compatible endpoint â€” Base URL
      (e.g. `https://integrate.api.nvidia.com/v1`, `https://api.groq.com/openai/v1`,
      `http://localhost:11434/v1` for Ollama), API key, Model name â†’
      **Add** â†’ **Test** (expect a short reply), or
    - Provider keys (OpenAI / Anthropic / Google / NVIDIA) if you have them.
-4. **Transcription** â€” Settings â†’ API â†’ Transcription:
+5. **Transcription** â€” Settings â†’ API â†’ Transcription:
    - **Local (offline)** is the default (whisper.cpp, Base model bundled, no
      cloud, no key). Works for most voices; large models download on first use.
    - **API (cloud)** for better technical-vocabulary recognition â€” e.g. Groq
      `whisper-large-v3` free tier: Add a saved API (name / `https://api.groq.com/openai/v1` /
      key / `whisper-large-v3`) â†’ **Use** â†’ **Test connection**.
-5. **Resume** â€” Settings â†’ Resume: upload PDF/DOCX/TXT. Every answer anchors to it.
-6. **Instructions** â€” paste the ready-made block from [INSTRUCTIONS.md](./INSTRUCTIONS.md)
+6. **Resume** â€” Settings â†’ Resume: upload PDF/DOCX/TXT. Every answer anchors to it.
+7. **Instructions** â€” paste the ready-made block from [INSTRUCTIONS.md](./INSTRUCTIONS.md)
    into Settings â†’ Instructions (fits the 2000-char cap, applies to the next answer).
-7. **Smoke test**: `Ctrl+Shift+L` to start listening, speak a question, watch
+8. **Smoke test**: `Ctrl+Shift+L` to start listening, speak a question, watch
    the transcript appear, `Ctrl+Enter` for an answer.
 
 ## 3. During the interview â€” cheat sheet
@@ -240,6 +259,7 @@ time (Coach tab â†’ **Turn off**).
 | Whisper mishears | Switch to cloud transcription (Â§2.4) â€” e.g. Groq `whisper-large-v3` |
 | "Analyse Screen" refuses images / "Model has no multimodal processing" toast | 1) Settings â†’ API â†’ Screen analysis (vision) â†’ toggle **ON** 2) Use a multimodal model (GPT-4o, Claude 3.5 Sonnet, Gemini 1.5 Pro/Flash, NVIDIA Nemotron 3 Ultra Omni) 3) If self-hosted (vLLM): start with `--enable-multimodal`. Vision status: CommandBar shows ðŸŸ¢ green eye = ON, âšª gray = OFF |
 | "No audio captured yet" when pressing Answer | 1) Press `Ctrl+Shift+L` to start listening (red mic icon = ON) 2) Settings â†’ API â†’ Transcription: configure Local (offline) or API (cloud) 3) Speak/play interview audio. Error now shows `Listening: ON/OFF | Transcript segments: N` + fix checklist |
+| System audio not captured in meetings (Teams/Zoom/Meet) — transcript shows only your voice | **Install VB-Cable** (https://vb-audio.com/Cable/): 1) Install VB-CABLE_Driver_Pack43.zip → Restart 2) Windows Sound: Output = `CABLE Input`, Input = `CABLE Output` 3) Meeting app: Speaker = `CABLE Input`, Mic = `CABLE Output` (or physical mic) 4) App Settings â†’ Audio: System Audio = `CABLE Output` 4) Test: Play YouTube → `Ctrl+Shift+L` → Verify transcript captures audio |
 | Multiple screenshots not sent to vision | Update to v1.0.4+. Now all screenshots (up to 10 via `Ctrl+H`) are sent simultaneously. CommandBar badge shows count. |
 | Custom model capabilities unknown / picked wrong model | Update to v1.0.5+. Settings â†’ API â†’ Custom API â†’ when adding/editing a model, tick **C** (coding), **T** (text), **I** (image/vision), **R** (reasoning). Badges `C T I R` appear on the model card for instant recognition. |
 | Force Transcribe (Ctrl+Shift+T) reads empty buffer / doesn't work | Update to v1.0.8+. 30-second ring buffer always retains audio. Force Transcribe reads from 30s ring buffer at any timestamp. Continuous micro-transcription (2s windows every 500ms) catches short questions. WebRTC VAD replaces RMS silence gate. |

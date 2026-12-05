@@ -236,11 +236,21 @@ function toggleVisibility() {
 // ---------------------------------------------------------------------------
 // Transcript / AI
 // ---------------------------------------------------------------------------
+let questionCounter = 0;
+let lastInterviewerQuestion = '';
+let lastInterviewerQuestionTime = 0;
+
 function pushTranscript(segment: TranscriptSegment) {
   currentTranscript.push(segment);
   if (currentTranscript.length > 200) currentTranscript = currentTranscript.slice(-200);
   send('transcript-update', currentTranscript);
   if (bridgeActive && bridge) bridge.broadcastState();
+
+  // Track the latest interviewer question for context
+  if (segment.speaker === 'interviewer' && segment.isFinal && segment.text.trim()) {
+    lastInterviewerQuestion = segment.text.trim();
+    lastInterviewerQuestionTime = Date.now();
+  }
 }
 
 function pushAnswer(answer: PublicAnswer) {
@@ -407,7 +417,13 @@ function emptyBridgeStatus(): BridgeStatus {
 
 function buildQuestionContext(): string {
   const recent = currentTranscript.slice(-12).map((s) => `${s.speaker}: ${s.text}`).join('\n');
-  return recent;
+  
+  // Always include the latest interviewer question at the top for immediate context
+  const latestQuestion = lastInterviewerQuestion 
+    ? `\n[LATEST INTERVIEWER QUESTION: ${lastInterviewerQuestion}]` 
+    : '';
+  
+  return latestQuestion + (recent ? `\n${recent}` : '');
 }
 
 async function resolveImages(extra?: string[]): Promise<string[]> {
@@ -463,6 +479,9 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
   const resumeHighlights = settings.resumeText ? contextManager.extractResumeHighlights(settings.resumeText) : null;
   const resumeSummary = resumeHighlights ? contextManager.buildResumeSummary(resumeHighlights) : '';
 
+  // Unique request marker to prevent exact duplicate prompts (prevents cached responses)
+  const requestMarker = `[REQ:${request.id}|${Date.now()}|Q#${++questionCounter}]`;
+
   if (request.mode === 'answer') {
     const context = buildQuestionContext();
     if (!context && !prompt) {
@@ -477,6 +496,7 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
     }
     prompt = [
       'A question was just asked in a live interview. Give the candidate a strong, ready-to-speak answer.',
+      requestMarker,
       resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nUse SPECIFIC examples from the candidate's resume (companies, roles, projects, skills) to answer.` : '',
       context ? `Conversation so far:\n${context}` : '',
       prompt ? `Additional instruction: ${prompt}` : '',
@@ -489,6 +509,7 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
     const context = buildQuestionContext();
     prompt = [
       'You are helping a candidate in a live interview. Answer conversationally.',
+      requestMarker,
       resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nReference the candidate's actual experience (companies, roles, projects, skills) when relevant.` : '',
       context ? `Recent conversation:\n${context}` : '',
       prompt ? `Candidate: ${prompt}` : '',
@@ -504,6 +525,7 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
         : 'No screenshot is attached (vision is disabled) — answer from the conversation transcript only.';
     prompt = [
       intro,
+      requestMarker,
       resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nIncorporate relevant resume experience into your analysis.` : '',
       context ? `Conversation so far:\n${context}` : '',
       prompt ? `Question: ${prompt}` : '',
