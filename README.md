@@ -194,7 +194,7 @@ prompt). The build bundles `resources/whisper` (CLI + Base model) as extra
 resources; nothing else is downloaded at install time. (`npx electron-builder
 --win nsis` is the underlying command if you prefer calling it directly.)
 
-### Verification status (v1.0.4, Nov 2026)
+### Verification status (v1.0.8, Dec 2026)
 
 - `npm run build` (typecheck + bundles) is clean; renderer bundle contains the
   IC logo and no shield assets, and **zero native `title=` attributes** (all
@@ -227,6 +227,12 @@ resources; nothing else is downloaded at install time. (`npx electron-builder
 - **Interview templates (v1.0.4):** Six scenario templates in Settings →
   Instructions (Coding, System Design, Line-by-Line, Modify Code, Architecture,
   Behavioral STAR) verified to auto-fill and persist.
+- **Continuous Rolling Transcription (v1.0.8):** 30-second ring buffer always
+  captures audio; continuous micro-transcription (2s windows every 500ms with
+  1.5s overlap) catches short questions like "introduce yourself"; WebRTC VAD
+  replaces RMS silence gate for proper voice activity detection at -60dBFS.
+  Force Transcribe (Ctrl+Shift+T) now reads from 30s ring buffer — works even
+  if auto-transcription missed the question. Interviewer NEVER needs to repeat.
 - `tools/cdp_check_screenshot_limit.cjs` passes: 10 captures stick, the
   11th/12th are clipped, tray restored to empty (Ctrl+H context cap = 10).
 - **Full mock interview passes end-to-end** (`tools/cdp_mock_interview.cjs` +

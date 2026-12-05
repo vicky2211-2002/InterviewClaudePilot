@@ -137,6 +137,8 @@ For a full end-to-end answer-pipeline check (no paid key required), see
 | "No audio captured yet" when pressing Answer | Listening is OFF, or no transcription provider configured, or audio was silent | 1) Press `Ctrl+Shift+L` to start listening (red mic icon = ON) 2) Settings → API → Transcription: configure Local (offline) or API (cloud) 3) Speak/play interview audio. Error now shows `Listening: ON/OFF | Transcript segments: N` + fix checklist |
 | Multiple screenshots not sent to vision | Pre-v1.0.4: only last screenshot was used | Update to v1.0.4+. Now all screenshots (up to 10 via `Ctrl+H`) are sent simultaneously. CommandBar badge shows count. |
 | Custom model capabilities unknown / wrong model picked | No capability labels on custom models | Update to v1.0.5+. Settings → API → Custom API → when adding/editing a model, tick **C** (coding), **T** (text), **I** (image/vision), **R** (reasoning). Badges `C T I R` appear on the model card for instant recognition. |
+| Force Transcribe (Ctrl+Shift+T) reads empty buffer / doesn't work | Pre-v1.0.8: silence gate dropped audio, rolling buffer empty | Update to v1.0.8+. 30-second ring buffer always retains audio. Force Transcribe (Ctrl+Shift+T) reads from 30s ring buffer at any timestamp. Continuous micro-transcription (2s windows every 500ms) catches short questions. WebRTC VAD replaces RMS silence gate. |
+| Transcription misses short questions like "introduce yourself" | Buffer target 3000ms missed short utterances | Update to v1.0.8+. Buffer target reduced to 1500ms. Continuous micro-transcription (2s windows every 500ms with 1.5s overlap) catches short questions. WebRTC VAD replaces RMS silence gate. |
 | Settings not loaded | Corrupt `settings.json` | Restore backup from step 1.2, or delete the file (app will regenerate defaults on next launch) |
 | Larger Whisper model missing | Not bundled; downloads on first use | Settings → API → Transcription → Whisper model → pick `small`/`medium`/`large-v3`; wait for one-time download to `%APPDATA%\interviewclaudepilte\whisper-models` |
 | Transcription garbage / mishears technical words | Local model too small (base) | Switch **Settings → API → Transcription → Whisper model** to `small`/`medium`, or switch the provider to **API (cloud)** with Base URL `https://api.openai.com/v1` (or Groq `https://api.groq.com/openai/v1`), model `whisper-1` — then click **Test connection** |
@@ -161,7 +163,7 @@ npm run package
 #  electron-builder's default: <productName> Setup <version>.<ext>)
 ```
 
-Version is controlled by `package.json` → `"version"` (currently `1.0.5` — bump as needed).
+Version is controlled by `package.json` → `"version"` (currently `1.0.8` — bump as needed).
 
 ---
 

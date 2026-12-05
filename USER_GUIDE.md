@@ -125,6 +125,43 @@ When you add a **Custom API** model in **Settings â†’ API**, you now see fo
 
 **Why this matters:** If you add a coding-specialist endpoint (e.g., DeepSeek-Coder) but forget to tick **I**, you'll know not to use it for "Analyse Screen". If you add a vision model (e.g., GPT-4o) and tick **I**, the green eye in the CommandBar will work with it.
 
+## 4.4 Continuous Rolling Transcription & Force Transcribe (v1.0.8)
+
+The transcription engine now uses a **30-second rolling ring buffer** that ALWAYS captures audio — it never drops anything, regardless of silence detection. This fixes the core meeting-mode problem where short questions were missed.
+
+### How It Works
+
+1. **30-Second Ring Buffer**: Always keeps the last 30 seconds of audio in memory (960KB at 16kHz). Audio is NEVER dropped, regardless of silence detection.
+
+2. **Continuous Micro-Transcription**: Every 500ms, a 2-second window (with 1.5s overlap) is sent for transcription. Max 3 concurrent transcriptions. This catches short questions like "introduce yourself" that the old 1500ms buffer missed.
+
+3. **WebRTC Voice Activity Detection**: Replaced the RMS silence gate with WebRTC VAD (@ricky0123/vad-web) — proper voice activity detection that works at -60dBFS, capturing quiet meeting audio.
+
+4. **Force Transcribe (Ctrl+Shift+T)**: Reads a 3-second window from ANY timestamp in the 30-second ring buffer. **This is the key fix** — even if auto-transcription missed the question, the audio is still in the ring buffer. Press `Ctrl+Shift+T` and it transcribes perfectly. The interviewer NEVER needs to repeat.
+
+### Real Interview Scenario (Fixed)
+
+```
+Interviewer: "Introduce yourself" (2 seconds)
+    ↓
+Auto: Continuous micro-transcription catches it (2s window at 500ms)
+    ↓
+If missed: You press Ctrl+Shift+T
+    ↓
+Force Transcribe reads 30s ring buffer (last 3s) → Transcribes perfectly
+    ↓
+Interviewer NEVER needs to repeat
+```
+
+### Transcription Sensitivity Settings (Settings → API → Transcription)
+
+| Setting | Range | Default | When to Adjust |
+|---------|-------|---------|----------------|
+| **Buffer target (ms)** | 500-5000 | 1500 | Lower = faster. Increase if transcript fragmented. |
+| **Silence threshold** | 0.0001-0.01 | 0.001 | Lower = more sensitive. Increase if background noise picked up. |
+
+**For meetings**: Try Buffer Target = 1000ms, Silence Threshold = 0.0005 for maximum sensitivity.
+
 ## 5. Coach Console â€” a friend/coach helps you live (LAN)
 
 A second person on the **same Wi-Fi** (or a second PC) can open a PIN-protected
@@ -156,11 +193,11 @@ chat, hints, and session controls.
 Connected coaches and their RTT appear in the Coach tab; every hint lands as a
 small toast on your screen. Use hotkeys normally â€” nothing changes.
 
-### 5.4 "It shows connectingâ€¦ forever" â€” checklist (works in v1.0.5)
+### 5.4 "It shows connectingâ€¦ forever" â€” checklist (works in v1.0.8)
 
 Note: builds **before v1.0.3** had a broken console page (a syntax error in its
 script) â€” every device sat on "Connectingâ€¦" forever regardless of network. If
-you are on v1.0.2 or older, **update to v1.0.5 first**. On v1.0.3+:
+you are on v1.0.2 or older, **update to v1.0.8 first**. On v1.0.3+:
 
 1. On **this PC**, open `http://localhost:47821/` â€” if it loads and the phone
    cannot, it is the network, not the app:
@@ -205,6 +242,8 @@ time (Coach tab â†’ **Turn off**).
 | "No audio captured yet" when pressing Answer | 1) Press `Ctrl+Shift+L` to start listening (red mic icon = ON) 2) Settings â†’ API â†’ Transcription: configure Local (offline) or API (cloud) 3) Speak/play interview audio. Error now shows `Listening: ON/OFF | Transcript segments: N` + fix checklist |
 | Multiple screenshots not sent to vision | Update to v1.0.4+. Now all screenshots (up to 10 via `Ctrl+H`) are sent simultaneously. CommandBar badge shows count. |
 | Custom model capabilities unknown / picked wrong model | Update to v1.0.5+. Settings â†’ API â†’ Custom API â†’ when adding/editing a model, tick **C** (coding), **T** (text), **I** (image/vision), **R** (reasoning). Badges `C T I R` appear on the model card for instant recognition. |
+| Force Transcribe (Ctrl+Shift+T) reads empty buffer / doesn't work | Update to v1.0.8+. 30-second ring buffer always retains audio. Force Transcribe reads from 30s ring buffer at any timestamp. Continuous micro-transcription (2s windows every 500ms) catches short questions. WebRTC VAD replaces RMS silence gate. |
+| Transcription misses short questions like "introduce yourself" | Update to v1.0.8+. Buffer target reduced to 1500ms. Continuous micro-transcription (2s windows every 500ms with 1.5s overlap) catches short questions. WebRTC VAD replaces RMS silence gate. |
 | Coach console "connectingâ€¦" | See Â§5.4 |
 | Coach console wrong PIN / Disconnected | PIN rotates on every start â€” refresh the tab, enter the current PIN |
 | Tray icon missing | Restart the app; check the installer finished |

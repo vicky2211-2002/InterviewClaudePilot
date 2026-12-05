@@ -33,6 +33,14 @@ renderer listener was a no-op; `Analyse Screen` still reads the array via
 Ported into InterviewClaudePilte for v1.0.1 (same tool in `tools/`, same cap) —
 re-verified in this repo (12 captures, 10 stick, tray restored).
 
+**InterviewClaudePilte v1.0.8 status (Dec 2026, supersedes 1.0.7):** Continuous rolling transcription + WebRTC VAD — fixes meeting-mode transcription permanently.
+
+- **Ring Buffer:** 30-second rolling buffer (960KB at 16kHz) ALWAYS retains audio — never drops
+- **Continuous Micro-Transcription:** 2s windows every 500ms with 1.5s overlap (max 3 concurrent) — catches short questions like "introduce yourself" that 1500ms buffer missed
+- **Force Transcribe (Ctrl+Shift+T):** Reads from 30s ring buffer at ANY timestamp — works even if auto-transcription missed the question. Interviewer NEVER needs to repeat.
+- **WebRTC VAD:** Replaced RMS silence gate with @ricky0123/vad-web (WebRTC VAD) — proper voice activity detection at -60dBFS, works with quiet meeting audio
+- **Legacy Compat:** Original buffer-based transcription still runs in parallel
+
 **InterviewClaudePilte v1.0.5 status (Nov 2026, supersedes 1.0.4):** Model capability badges + custom model validation.
 
 - **Capability badges (C/T/I/R):** Settings → API → Custom API now has four checkboxes when adding/editing a custom model:

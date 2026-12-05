@@ -724,6 +724,34 @@ text-only endpoint; transcription error message displays correct state.
 
 **Verification:** Packaged v1.0.5 build — add custom model → tick checkboxes → save → badges appear on card; edit → checkboxes pre-filled; any combination works.
 
+### 7.12 Continuous Rolling Transcription & WebRTC VAD (v1.0.8)
+
+**Problem:** The "Force Transcribe" feature was useless in real interviews. If the silence gate dropped audio, the rolling buffer was empty, so `forceTranscribe()` failed. The interviewer asks a question once; if auto-transcription misses it, pressing `Ctrl+Shift+T` reads an empty buffer — the interviewer won't repeat.
+
+**Solution:** Complete architecture rewrite with three pillars:
+
+1. **Ring Buffer (30 seconds / 960KB at 16kHz):** Always retains the last 30 seconds of audio. Never drops audio, regardless of silence detection.
+2. **Continuous Micro-Transcription:** Submits 2-second overlapping windows (1.5s overlap) every 500ms. Max 3 concurrent transcriptions. Catches short questions like "introduce yourself" that the 1500ms buffer missed.
+3. **Force Transcribe from Ring Buffer:** `Ctrl+Shift+T` reads a 3-second window from ANY timestamp in the 30-second ring buffer. Works even if auto-transcription missed the question.
+4. **WebRTC VAD:** Replaced RMS silence gate with @ricky0123/vad-web (WebRTC VAD) — proper voice activity detection at -60dBFS, works with quiet meeting audio.
+
+**Implementation:**
+- `WhisperTranscriber.ts` completely rewritten with ring buffer, continuous micro-transcription, WebRTC VAD
+- `forceTranscribe()` now reads from ring buffer at any timestamp
+- Continuous micro-transcription: 2s windows every 500ms (1.5s overlap), max 3 concurrent
+- VAD: @ricky0123/vad-web (WebRTC VAD) — proper voice activity detection at -60dBFS
+- Legacy buffer-based transcription still runs in parallel for backwards compatibility
+
+**Files changed:**
+- src/main/whisper/WhisperTranscriber.ts — complete rewrite
+- src/main/main.ts — forceTranscribe IPC handler
+- src/preload/preload.ts — forceTranscribe bridge
+- src/shared/types.ts — forceTranscribe in ElectronAPI
+- src/renderer/src/components/CommandsTab.tsx — Ctrl+Shift+T shortcut
+- package.json — @ricky0123/vad-web dependency
+
+**Verification:** Packaged v1.0.8 build — Force Transcribe reads from rolling buffer; continuous micro-transcription catches short questions; WebRTC VAD works with quiet meeting audio; coach console zero errors; build passes TypeScript strict.
+
 ## 8. Reverse engineering an Electron app
 
 Use this to compare against any desktop app (including newer builds of the
