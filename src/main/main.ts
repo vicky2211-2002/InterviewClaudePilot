@@ -456,6 +456,10 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
 
   let prompt = request.question?.trim() || '';
 
+  // Get resume highlights for all modes
+  const resumeHighlights = settings.resumeText ? contextManager.extractResumeHighlights(settings.resumeText) : null;
+  const resumeSummary = resumeHighlights ? contextManager.buildResumeSummary(resumeHighlights) : '';
+
   if (request.mode === 'answer') {
     const context = buildQuestionContext();
     if (!context && !prompt) {
@@ -470,9 +474,22 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
     }
     prompt = [
       'A question was just asked in a live interview. Give the candidate a strong, ready-to-speak answer.',
+      resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nUse SPECIFIC examples from the candidate's resume (companies, roles, projects, skills) to answer.` : '',
       context ? `Conversation so far:\n${context}` : '',
       prompt ? `Additional instruction: ${prompt}` : '',
-      'Answer directly. No preamble, no "the candidate should". Use short paragraphs or bullets.',
+      'Answer directly as the candidate. No preamble, no "the candidate should". Use short paragraphs or bullets. Anchor every answer to resume experience.',
+    ]
+      .filter(Boolean)
+      .join('\n\n');
+  } else if (request.mode === 'chat') {
+    // Chat mode - conversational follow-up with resume context
+    const context = buildQuestionContext();
+    prompt = [
+      'You are helping a candidate in a live interview. Answer conversationally.',
+      resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nReference the candidate's actual experience (companies, roles, projects, skills) when relevant.` : '',
+      context ? `Recent conversation:\n${context}` : '',
+      prompt ? `Candidate: ${prompt}` : '',
+      'Answer naturally as if you are the candidate. Be concise, confident, and specific to resume experience.',
     ]
       .filter(Boolean)
       .join('\n\n');
@@ -484,9 +501,10 @@ async function handleAsk(request: AskRequest): Promise<{ ok: boolean; error?: st
         : 'No screenshot is attached (vision is disabled) — answer from the conversation transcript only.';
     prompt = [
       intro,
+      resumeSummary ? `CANDIDATE RESUME SUMMARY:\n${resumeSummary}\n\nIncorporate relevant resume experience into your analysis.` : '',
       context ? `Conversation so far:\n${context}` : '',
       prompt ? `Question: ${prompt}` : '',
-      'Give a concise, complete answer the candidate can read out loud.',
+      'Give a concise, complete answer the candidate can read out loud. Use specific resume examples.',
     ]
       .filter(Boolean)
       .join('\n\n');

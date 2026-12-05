@@ -2,6 +2,16 @@ import { Settings } from '@shared/types';
 import * as fs from 'fs';
 import * as path from 'path';
 
+export interface ResumeHighlights {
+  skills: string[];
+  experience: string[];
+  education: string[];
+  projects: string[];
+  companies: string[];
+  roles: string[];
+  yearsOfExperience: number;
+}
+
 export class ContextManager {
   private settings: Settings;
 
@@ -23,10 +33,15 @@ The interviewer just asked: "${question}"
 
 Provide a concise, helpful response that the candidate can use.`);
 
-    // Resume context
+    // Resume context - structured highlights
     if (this.settings.resumeText) {
-      parts.push(`CANDIDATE BACKGROUND (from resume):
-${this.truncate(this.settings.resumeText, 3000)}`);
+      const highlights = this.extractResumeHighlights(this.settings.resumeText);
+      const resumeSummary = this.buildResumeSummary(highlights);
+      parts.push(`CANDIDATE RESUME SUMMARY:
+${resumeSummary}
+
+FULL RESUME (truncated):
+${this.truncate(this.settings.resumeText, 4000)}`);
     }
 
     // Job description context
@@ -50,12 +65,44 @@ ${additionalContext}`);
     parts.push(`RESPONSE GUIDELINES:
 - Keep response under 150 words
 - Use bullet points for key points
-- Include specific examples from experience when relevant
+- Include SPECIFIC examples from the candidate's resume when relevant
 - Be confident but honest
 - If technical question, provide code/approach outline
-- If behavioral, use STAR method (Situation, Task, Action, Result)`);
+- If behavioral, use STAR method (Situation, Task, Action, Result)
+- ALWAYS anchor answers to the candidate's actual experience from the resume`);
 
     return parts.join('\n\n');
+  }
+
+  // Build a structured resume summary from highlights
+  buildResumeSummary(highlights: ResumeHighlights): string {
+    const lines: string[] = [];
+    
+    if (highlights.yearsOfExperience > 0) {
+      lines.push(`Years of Experience: ~${highlights.yearsOfExperience}`);
+    }
+    
+    if (highlights.companies.length > 0) {
+      lines.push(`Companies: ${highlights.companies.slice(0, 5).join(', ')}`);
+    }
+    
+    if (highlights.roles.length > 0) {
+      lines.push(`Roles: ${highlights.roles.slice(0, 5).join(', ')}`);
+    }
+    
+    if (highlights.skills.length > 0) {
+      lines.push(`Key Skills: ${highlights.skills.slice(0, 15).join(', ')}`);
+    }
+    
+    if (highlights.projects.length > 0) {
+      lines.push(`Notable Projects: ${highlights.projects.slice(0, 3).join('; ')}`);
+    }
+    
+    if (highlights.experience.length > 0) {
+      lines.push(`Experience Highlights: ${highlights.experience.slice(0, 2).join(' | ')}`);
+    }
+    
+    return lines.join('\n');
   }
 
   // Parse resume from file
@@ -93,7 +140,12 @@ ${additionalContext}`);
       const pdfParse: (data: Buffer) => Promise<{ text: string }> = require('pdf-parse/lib/pdf-parse.js');
       const dataBuffer = fs.readFileSync(filePath);
       const data = await pdfParse(dataBuffer);
-      return data.text;
+      const text = data.text || '';
+      if (!text.trim()) {
+        console.warn('pdf-parse returned empty text, trying pdftotext fallback');
+        return this.extractTextFromPDF(filePath);
+      }
+      return text;
     } catch (error) {
       console.warn('pdf-parse failed, trying alternative:', error);
       return this.extractTextFromPDF(filePath);
@@ -123,16 +175,13 @@ ${additionalContext}`);
   }
 
   // Extract key information from resume for better context
-  extractResumeHighlights(resumeText: string): {
-    skills: string[];
-    experience: string[];
-    education: string[];
-    projects: string[];
-  } {
+  extractResumeHighlights(resumeText: string): ResumeHighlights {
     const skills: string[] = [];
     const experience: string[] = [];
     const education: string[] = [];
     const projects: string[] = [];
+    const companies: string[] = [];
+    const roles: string[] = [];
 
     // Simple keyword extraction (in production, use NLP)
     const skillKeywords = [
@@ -144,6 +193,18 @@ ${additionalContext}`);
       'microservices', 'rest', 'graphql', 'grpc',
       'testing', 'jest', 'cypress', 'selenium',
       'agile', 'scrum', 'kanban',
+      'redux', 'redux-toolkit', 'mobx', 'vuex', 'pinia',
+      'webpack', 'vite', 'babel', 'eslint', 'prettier',
+      'jest', 'vitest', 'cypress', 'playwright',
+      'ci/cd', 'github actions', 'gitlab ci', 'jenkins', 'circleci',
+      'kubernetes', 'k8s', 'helm', 'docker', 'docker-compose',
+      'microservices', 'serverless', 'lambda', 'cloudflare workers',
+      'graphql', 'apollo', 'relay', 'react-query', 'swr',
+      'tailwind', 'styled-components', 'emotion', 'chakra-ui',
+      'next.js', 'nuxt', 'remix', 'gatsby',
+      'prisma', 'typeorm', 'sequelize', 'mongoose',
+      'postgresql', 'mysql', 'mongodb', 'redis', 'elasticsearch',
+      'kafka', 'rabbitmq', 'redis', 'pub/sub', 'event-driven',
     ];
 
     const lowerText = resumeText.toLowerCase();
@@ -153,25 +214,71 @@ ${additionalContext}`);
       }
     });
 
-    // Extract experience sections
-    const expMatches = resumeText.match(/(?:experience|work history|employment)[\s\S]{0,500}/gi);
+    // Extract experience sections - look for company names, roles, dates
+    const expMatches = resumeText.match(/(?:experience|work history|employment|professional experience)[\s\S]{0,1000}/gi);
     if (expMatches) {
       experience.push(...expMatches.slice(0, 3));
     }
 
+    // Extract company names - common patterns
+    const companyPatterns = [
+      /\b(?:at|@)\s+([A-Z][a-zA-Z0-9\s&.-]+?)(?:\s|,|\.|$)/g,
+      /\b(?:company|organization|employer)[:\s]+([A-Z][a-zA-Z0-9\s&.-]+)/gi,
+    ];
+    companyPatterns.forEach(pattern => {
+      let match;
+      while ((match = pattern.exec(resumeText)) !== null) {
+        const company = match[1].trim();
+        if (company.length > 2 && company.length < 50 && !companies.includes(company)) {
+          companies.push(company);
+        }
+      }
+    });
+
+    // Extract roles/titles
+    const rolePatterns = [
+      /\b(?:software|senior|lead|principal|staff|junior|entry.level|intern|engineer|developer|architect|manager|director|vp|cto|cio)\s+(?:engineer|developer|architect|manager|director|consultant)/gi,
+      /\b(?:frontend|backend|full.stack|fullstack|devops|data|ml|ai|cloud|mobile|web)\s+(?:engineer|developer)/gi,
+    ];
+    rolePatterns.forEach(pattern => {
+      let match;
+      while ((match = pattern.exec(resumeText)) !== null) {
+        const role = match[0].trim();
+        if (role.length > 3 && role.length < 60 && !roles.includes(role)) {
+          roles.push(role);
+        }
+      }
+    });
+
     // Extract education
-    const eduMatches = resumeText.match(/(?:education|degree|university|college)[\s\S]{0,300}/gi);
+    const eduMatches = resumeText.match(/(?:education|degree|university|college|bachelor|master|phd|b\.?s\.?|m\.?s\.?|ph\.?d\.?)[\s\S]{0,300}/gi);
     if (eduMatches) {
       education.push(...eduMatches.slice(0, 2));
     }
 
     // Extract projects
-    const projMatches = resumeText.match(/(?:projects?|portfolio)[\s\S]{0,500}/gi);
+    const projMatches = resumeText.match(/(?:projects?|portfolio|personal.projects?|side.projects?|open.source)[\s\S]{0,500}/gi);
     if (projMatches) {
       projects.push(...projMatches.slice(0, 3));
     }
 
-    return { skills, experience, education, projects };
+    // Estimate years of experience
+    const yearMatches = resumeText.match(/(?:20\d{2}|19\d{2})/g);
+    let yearsOfExperience = 0;
+    if (yearMatches && yearMatches.length >= 2) {
+      const years = yearMatches.map(y => parseInt(y)).sort((a, b) => a - b);
+      yearsOfExperience = Math.max(0, years[years.length - 1] - years[0]);
+    }
+
+    return { 
+      skills: [...new Set(skills)], 
+      experience: [...new Set(experience)], 
+      education: [...new Set(education)], 
+      projects: [...new Set(projects)],
+      companies: [...new Set(companies)].slice(0, 5),
+      roles: [...new Set(roles)].slice(0, 5),
+      yearsOfExperience 
+    };
   }
 
   // Extract key requirements from job description

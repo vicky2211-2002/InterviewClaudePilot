@@ -324,6 +324,86 @@ Guidelines:
 - Adapt to the candidate's experience level`;
   }
 
+  // Build structured resume summary for system prompt
+  private buildResumeSummary(resumeText: string): string {
+    const skills: string[] = [];
+    const companies: string[] = [];
+    const roles: string[] = [];
+    const projects: string[] = [];
+
+    const skillKeywords = [
+      'javascript', 'typescript', 'python', 'java', 'c++', 'c#', 'go', 'rust',
+      'react', 'vue', 'angular', 'node.js', 'express', 'django', 'flask',
+      'aws', 'azure', 'gcp', 'docker', 'kubernetes', 'terraform',
+      'sql', 'nosql', 'mongodb', 'postgresql', 'redis',
+      'git', 'ci/cd', 'jenkins', 'github actions', 'gitlab',
+      'microservices', 'rest', 'graphql', 'grpc',
+      'testing', 'jest', 'cypress', 'selenium',
+      'agile', 'scrum', 'kanban',
+      'redux', 'redux-toolkit', 'mobx', 'vuex', 'pinia',
+      'webpack', 'vite', 'babel', 'eslint', 'prettier',
+      'jest', 'vitest', 'cypress', 'playwright',
+      'ci/cd', 'github actions', 'gitlab ci', 'jenkins', 'circleci',
+      'kubernetes', 'k8s', 'helm', 'docker', 'docker-compose',
+      'microservices', 'serverless', 'lambda', 'cloudflare workers',
+      'graphql', 'apollo', 'relay', 'react-query', 'swr',
+      'tailwind', 'styled-components', 'emotion', 'chakra-ui',
+      'next.js', 'nuxt', 'remix', 'gatsby',
+      'prisma', 'typeorm', 'sequelize', 'mongoose',
+      'postgresql', 'mysql', 'mongodb', 'redis', 'elasticsearch',
+      'kafka', 'rabbitmq', 'redis', 'pub/sub', 'event-driven',
+    ];
+
+    const lowerText = resumeText.toLowerCase();
+    skillKeywords.forEach(skill => {
+      if (lowerText.includes(skill)) skills.push(skill);
+    });
+
+    // Extract companies
+    const companyPatterns = [
+      /\b(?:at|@)\s+([A-Z][a-zA-Z0-9\s&.-]+?)(?:\s|,|\.|$)/g,
+      /\b(?:company|organization|employer)[:\s]+([A-Z][a-zA-Z0-9\s&.-]+)/gi,
+    ];
+    companyPatterns.forEach(pattern => {
+      let match;
+      while ((match = pattern.exec(resumeText)) !== null) {
+        const company = match[1].trim();
+        if (company.length > 2 && company.length < 50 && !companies.includes(company)) {
+          companies.push(company);
+        }
+      }
+    });
+
+    // Extract roles
+    const rolePatterns = [
+      /\b(?:software|senior|lead|principal|staff|junior|entry.level|intern|engineer|developer|architect|manager|director|vp|cto|cio)\s+(?:engineer|developer|architect|manager|director|consultant)/gi,
+      /\b(?:frontend|backend|full.stack|fullstack|devops|data|ml|ai|cloud|mobile|web)\s+(?:engineer|developer)/gi,
+    ];
+    rolePatterns.forEach(pattern => {
+      let match;
+      while ((match = pattern.exec(resumeText)) !== null) {
+        const role = match[0].trim();
+        if (role.length > 3 && role.length < 60 && !roles.includes(role)) {
+          roles.push(role);
+        }
+      }
+    });
+
+    // Extract projects
+    const projMatches = resumeText.match(/(?:projects?|portfolio|personal.projects?|side.projects?|open.source)[\s\S]{0,500}/gi);
+    if (projMatches) {
+      projects.push(...projMatches.slice(0, 3).map(p => p.substring(0, 200)));
+    }
+
+    const lines: string[] = [];
+    if (skills.length > 0) lines.push(`Key Skills: ${[...new Set(skills)].slice(0, 15).join(', ')}`);
+    if (companies.length > 0) lines.push(`Companies: ${[...new Set(companies)].slice(0, 5).join(', ')}`);
+    if (roles.length > 0) lines.push(`Roles: ${[...new Set(roles)].slice(0, 5).join(', ')}`);
+    if (projects.length > 0) lines.push(`Projects: ${projects.join('; ')}`);
+
+    return lines.join('\n');
+  }
+
   private buildContextPrompt(): string {
     const parts: string[] = [];
 
@@ -332,7 +412,12 @@ Guidelines:
     }
 
     if (this.settings.resumeText) {
-      parts.push(`CANDIDATE RESUME:\n${this.settings.resumeText.substring(0, 3000)}`);
+      const resumeSummary = this.buildResumeSummary(this.settings.resumeText);
+      parts.push(`CANDIDATE RESUME SUMMARY:
+${resumeSummary}
+
+FULL RESUME (truncated):
+${this.settings.resumeText.substring(0, 4000)}`);
     }
 
     if (this.settings.instructions) {
