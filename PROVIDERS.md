@@ -220,10 +220,10 @@ Groq `whisper-large-v3-turbo` for speech, Gemini Flash only if you need vision.
 ---
 
 *Verified 2026-11-18 (upstream InterviewCopilot baseline) against the live
-endpoints using keys stored in the local settings file. Model availability,
-free limits, and pricing change — always re-check with the in-app **Test**
-button before an interview.*
+endpoints. Keys are stored encrypted at rest (`enc:v1:` via Windows DPAPI) and
+decrypted only in memory. Model availability, free limits, and pricing change —
+always re-check with the in-app **Test** button before an interview.*
 
 ---
 
-**Verification (v1.0.8, Dec 2026):** endpoints below are third-party configurations - verify keys/models in-app with the Test button. Offline, `tools/mock_provider.cjs` verifies streaming + **multi-image vision** paths; the full 3-round × 10-question mock interview passes (30/30 streamed answers, Nov 2026). v1.0.4: all 10 screenshots now sent to vision models; multimodal rejection fallback verified. v1.0.5: **custom model capability badges (C/T/I/R)** added. v1.0.8: **continuous rolling transcription (30s ring buffer), continuous micro-transcription, WebRTC VAD, Force Transcribe from ring buffer** — fixes meeting-mode transcription permanently; works with all API providers. Live paid-model verification remains user-side.
+**Verification (v1.0.10, Dec 2026):** endpoints below are third-party configurations - verify keys/models in-app with the Test button. Offline, `tools/mock_provider.cjs` verifies streaming + **multi-image vision** paths; the full 3-round × 10-question mock interview passes (30/30 streamed answers, Nov 2026). **Native addons built & verified loading inside Electron:** `stealth.node` + `wasapi.node` (delay-load hook, Electron 28 headers). **Tesseract OCR bundled:** `tesseract.exe` + DLLs + 5 traineddata in `resources/tesseract/`. **pyannote ONNX models downloaded:** `pyannote-segmentation.onnx` (5.9 MB) + `pyannote-embedding.onnx` (17.4 MB). v1.0.4: all 10 screenshots now sent to vision models; multimodal rejection fallback verified. v1.0.5: **custom model capability badges (C/T/I/R)** added. v1.0.8: **continuous rolling transcription (30s ring buffer), continuous micro-transcription, WebRTC VAD, Force Transcribe from ring buffer**. v1.0.10: 1 s / 3.5 s windows with **overlap de-duplication**, **keyterms prompt** (`prompt` field for API, `--prompt` for whisper.cpp), **keyless self-hosted transcription servers** (Bearer header only when a key exists), and DPAPI-encrypted keys. **Native addons built:** `stealth.node` + `wasapi.node`. **pyannote ONNX models downloaded:** `pyannote-segmentation.onnx` (5.9 MB) + `pyannote-embedding.onnx` (17.4 MB). Live paid-model verification remains user-side.

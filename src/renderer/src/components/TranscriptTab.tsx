@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Check, Pencil, Trash2, Plus, X } from 'lucide-react';
+import { Check, Pencil, Trash2, Plus, X, Copy, Download } from 'lucide-react';
 import { TranscriptSegment } from '@shared/types';
 
 interface TranscriptTabProps {
@@ -64,6 +64,31 @@ export function TranscriptTab({ transcript }: TranscriptTabProps) {
     window.setTimeout(() => setNotice(''), 2500);
   };
 
+  const asPlainText = () =>
+    transcript
+      .map((segment) => `[${formatTime(segment.timestamp)}] ${speakerLabel(segment.speaker)}: ${segment.text}`)
+      .join('\n');
+
+  const copyAll = async () => {
+    try {
+      await navigator.clipboard.writeText(asPlainText());
+      setNotice('Transcript copied to clipboard.');
+    } catch {
+      setNotice('Copy failed — clipboard unavailable.');
+    }
+    window.setTimeout(() => setNotice(''), 2500);
+  };
+
+  const saveAll = async () => {
+    try {
+      const result = await window.electronAPI.exportTranscript(asPlainText());
+      setNotice(result.ok ? `Saved to ${result.path}` : result.error ? `Save failed: ${result.error}` : '');
+    } catch (error) {
+      setNotice(`Save failed: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    window.setTimeout(() => setNotice(''), 3500);
+  };
+
   return (
     <div className="px-6 pb-6 pt-5">
       <div className="flex items-center justify-between gap-4">
@@ -75,6 +100,24 @@ export function TranscriptTab({ transcript }: TranscriptTabProps) {
               : `${transcript.length} segment${transcript.length === 1 ? '' : 's'} — every add / edit / delete syncs to the coach console over LAN.`}
           </p>
         </div>
+        <button
+          type="button"
+          onClick={() => void copyAll()}
+          disabled={transcript.length === 0}
+          className="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-[13px] font-medium text-gray-700 disabled:opacity-40"
+        >
+          <Copy className="h-4 w-4" />
+          Copy
+        </button>
+        <button
+          type="button"
+          onClick={() => void saveAll()}
+          disabled={transcript.length === 0}
+          className="flex items-center gap-1.5 rounded-md border border-gray-300 px-3 py-2 text-[13px] font-medium text-gray-700 disabled:opacity-40"
+        >
+          <Download className="h-4 w-4" />
+          Save .txt
+        </button>
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}

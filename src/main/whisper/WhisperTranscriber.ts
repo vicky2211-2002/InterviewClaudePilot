@@ -1,12 +1,13 @@
 import { EventEmitter } from 'events';
 import { Settings, TranscriptSegment } from '@shared/types';
+import { SpeakerDiarizer } from './SpeakerDiarizer';
 import * as path from 'path';
 import * as fs from 'fs';
 import * as os from 'os';
 import { spawn, execFile } from 'child_process';
 import { whisperBinDir, modelsDir, bundledModelsDir } from '../paths';
 // VAD - using dynamic import to avoid type issues
-const vadModule = require('@ricky0123/vad-web');
+const { MicVAD } = require('@ricky0123/vad-web');
 
 const MODEL_URLS: Record<string, string> = {
   'ggml-tiny.bin': 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny.bin',
@@ -18,41 +19,51 @@ const MODEL_URLS: Record<string, string> = {
 
 /**
  * Continuous Rolling Transcriber with Ring Buffer
- * 
+ *
  * Architecture:
- * - Ring Buffer: Always keeps last 30 seconds of audio (480KB at 16kHz mono)
- * - Continuous Transcription: Submits 2s overlapping windows every 500ms
- * - Force Transcribe: Reads from any timestamp in rolling buffer
- * - VAD: WebRTC-based voice activity detection (not RMS)
+ * - Ring buffer: always keeps the last 30 s of audio (960 KB at 16 kHz mono)
+ * - Continuous transcription: one 3.5 s window every 1 s, max 2 in flight,
+ *   emitted strictly in submission order
+ * - Overlap de-duplication: only the new tail of each window is emitted
+ * - Force transcribe: re-reads any timestamp from the ring buffer
+ * - VAD: WebRTC voice activity detection with an RMS fallback
  */
 export class WhisperTranscriber extends EventEmitter {
   private settings: Settings;
-  private whisperProcess: any = null;
+  private whisperProcesses = new Set<any>();
   private isInitialized = false;
-  private isProcessing = false;
   private languageCode = 'en';
   private downloading: Promise<string> | null = null;
   private segmentId = 0;
+  private tempFileCounter = 0;
 
   // Rolling buffer: 30 seconds at 16kHz mono 16-bit = 30 * 16000 * 2 = 960,000 bytes
   private readonly ROLLING_BUFFER_MS = 30000;
   private readonly ROLLING_BUFFER_BYTES = 30 * 16000 * 2; // 960KB
   private rollingBuffer = Buffer.alloc(0);
-  private bufferWritePos = 0;
-  private bufferTimestamps: number[] = []; // Timestamp for each chunk
-
-  // Legacy buffer (for backwards compat with transcribeBuffer)
-  private audioBuffer: Buffer[] = [];
-  private bufferDuration = 0;
+  /** Arrival time + byte length for each chunk still inside the ring buffer. */
+  private bufferChunks: { at: number; bytes: number }[] = [];
 
   // Continuous transcription
   private continuousTranscriptionTimer: NodeJS.Timeout | null = null;
-  private readonly MICRO_TRANSCRIPTION_INTERVAL_MS = 500; // Submit every 500ms
-  private readonly MICRO_WINDOW_MS = 2000; // 2-second window
-  private readonly MICRO_OVERLAP_MS = 1500; // 1.5s overlap
+  private readonly MICRO_TRANSCRIPTION_INTERVAL_MS = 1000; // Submit every 1s
+  private readonly MICRO_WINDOW_MS = 3500; // 3.5-second window (more context = fewer errors)
   private isContinuousTranscribing = false;
   private pendingTranscriptions = 0;
-  private maxConcurrentTranscriptions = 3;
+  private maxConcurrentTranscriptions = 2;
+
+  // Sliding-window de-duplication: overlapping ASR windows repeat the previous
+  // words. We remember what has already been emitted and only push the new tail.
+  private committedWords: string[] = [];
+  private lastEmittedAt = 0;
+
+  // Ordered emission. Two windows can be in flight at once and they can finish
+  // out of order; results are buffered by submission sequence and flushed in
+  // order, otherwise older audio would be appended after newer audio (duplicate
+  // and backwards transcript).
+  private microSeq = 0;
+  private nextEmitSeq = 0;
+  private microResults = new Map<number, { text: string; timestamp: number }>();
 
   // VAD (Voice Activity Detection) - WebRTC based
   private vadInstance: any = null;
@@ -90,6 +101,12 @@ export class WhisperTranscriber extends EventEmitter {
     }
   }
 
+  setDiarizer(diarizer: SpeakerDiarizer) {
+    this.diarizer = diarizer;
+  }
+  
+  private diarizer: SpeakerDiarizer | null = null;
+
   private mapLanguage(lang: string): string {
     const langMap: Record<string, string> = {
       english: 'en', spanish: 'es', french: 'fr', german: 'de',
@@ -124,10 +141,15 @@ export class WhisperTranscriber extends EventEmitter {
     this.emitStatus({ status: 'loading', progress: 0 });
 
     if (this.settings.transcriptionProvider === 'api') {
-      this.isInitialized = true;
       const profile = this.activeApiProfile();
+      if (!profile.baseUrl) {
+        throw new Error(
+          'Transcription API is not configured. Open Settings → API → Transcription, add a Base URL + API key (e.g. Groq https://api.groq.com/openai/v1), or switch to Local (offline).',
+        );
+      }
+      this.isInitialized = true;
       this.emitStatus({ status: 'ready', progress: 100, model: `api:${profile.model}` });
-      console.log('[Whisper] transcription provider: API →', profile.name, '|', profile.baseUrl || '(not configured)');
+      console.log('[Whisper] transcription provider: API →', profile.name, '|', profile.baseUrl);
       
       // Initialize VAD for API mode too
       await this.initVAD();
@@ -160,9 +182,8 @@ export class WhisperTranscriber extends EventEmitter {
 
   private async initVAD(): Promise<void> {
     try {
-      // Try to load @ricky0123/vad-web (WebRTC VAD wrapper for Node)
-      const vadModule = require('@ricky0123/vad-web');
-      this.vadInstance = await vadModule.default({
+      // @ricky0123/vad-web exports MicVAD class
+      this.vadInstance = new MicVAD({
         // WebRTC VAD settings
         positiveSpeechThreshold: 0.5,
         negativeSpeechThreshold: 0.35,
@@ -208,6 +229,19 @@ export class WhisperTranscriber extends EventEmitter {
 
   private modelFilename(): string {
     return `ggml-${this.settings.whisperModel || 'base'}.bin`;
+  }
+
+  /** Build a short glossary prompt to bias ASR toward names / tech jargon. */
+  private keytermsPrompt(): string {
+    const raw = (this.settings.transcriptionKeyterms || '').trim();
+    if (!raw) return '';
+    const terms = raw
+      .split(/[,\n;]/)
+      .map((term) => term.trim())
+      .filter(Boolean)
+      .slice(0, 40)
+      .join(', ');
+    return terms ? `Glossary: ${terms}.` : '';
   }
 
   private async getModelPath(): Promise<string> {
@@ -291,44 +325,44 @@ export class WhisperTranscriber extends EventEmitter {
   // ============================================================
 
   private appendToRollingBuffer(audioData: Buffer, timestamp: number): void {
-    const chunkSize = audioData.length;
-    
-    if (this.rollingBuffer.length + chunkSize > this.ROLLING_BUFFER_BYTES) {
-      // Remove oldest data to make room
-      const bytesToRemove = this.rollingBuffer.length + chunkSize - this.ROLLING_BUFFER_BYTES;
-      this.rollingBuffer = this.rollingBuffer.subarray(bytesToRemove);
-      // Adjust timestamps
-      const samplesRemoved = bytesToRemove / this.BYTES_PER_SAMPLE;
-      const msRemoved = (samplesRemoved / this.SAMPLE_RATE) * 1000;
-      this.bufferTimestamps = this.bufferTimestamps.map(ts => ts - msRemoved).filter(ts => ts >= 0);
-    }
+    if (audioData.length === 0) return;
 
     this.rollingBuffer = Buffer.concat([this.rollingBuffer, audioData]);
-    this.bufferTimestamps.push(timestamp);
+    this.bufferChunks.push({ at: timestamp, bytes: audioData.length });
+
+    // Drop whole chunks from the front until we are back inside the capacity.
+    while (this.rollingBuffer.length > this.ROLLING_BUFFER_BYTES && this.bufferChunks.length > 1) {
+      const first = this.bufferChunks.shift();
+      if (!first) break;
+      this.rollingBuffer = this.rollingBuffer.subarray(first.bytes);
+    }
   }
 
+  /**
+   * Return the last `windowMs` of audio (or the window ending at `fromTimestamp`).
+   *
+   * Chunk timestamps are real arrival times and are never rewritten. An earlier
+   * version shifted every timestamp when the buffer trimmed, so after a minute
+   * the window start landed after every chunk and the slice came back empty —
+   * transcription silently stopped mid-interview.
+   */
   private getRollingBufferWindow(windowMs: number, fromTimestamp?: number): Buffer {
-    if (this.rollingBuffer.length === 0) return Buffer.alloc(0);
-    
+    if (this.rollingBuffer.length === 0 || this.bufferChunks.length === 0) return Buffer.alloc(0);
+
     const endTime = fromTimestamp ?? Date.now();
     const startTime = endTime - windowMs;
-    
-    // Find start position based on timestamps
-    let startByte = 0;
-    let accumulatedMs = 0;
-    
-    for (let i = 0; i < this.bufferTimestamps.length; i++) {
-      const chunkMs = this.bufferTimestamps[i] - (this.bufferTimestamps[i - 1] || this.bufferTimestamps[0]);
-      if (this.bufferTimestamps[i] < startTime) {
-        // Estimate bytes for this chunk
-        const chunkSize = Math.round((chunkMs / 1000) * this.SAMPLE_RATE * this.BYTES_PER_SAMPLE);
-        startByte += chunkSize;
-      } else {
-        break;
-      }
+
+    let bytes = 0;
+    for (let i = this.bufferChunks.length - 1; i >= 0; i -= 1) {
+      const chunk = this.bufferChunks[i];
+      if (chunk.at > endTime) continue; // newer than the requested window end
+      bytes += chunk.bytes;
+      // Include the chunk that straddles the start so the window is not short.
+      if (chunk.at <= startTime) break;
     }
-    
-    return this.rollingBuffer.subarray(Math.max(0, startByte));
+
+    if (bytes <= 0) return Buffer.alloc(0);
+    return this.rollingBuffer.subarray(Math.max(0, this.rollingBuffer.length - bytes));
   }
 
   // ============================================================
@@ -339,11 +373,12 @@ export class WhisperTranscriber extends EventEmitter {
     if (this.continuousTranscriptionTimer) return;
     
     this.isContinuousTranscribing = true;
+    this.resetTranscriptState();
     this.continuousTranscriptionTimer = setInterval(() => {
       this.submitMicroTranscription();
     }, this.MICRO_TRANSCRIPTION_INTERVAL_MS);
     
-    console.log('[Whisper] Continuous transcription started (500ms interval, 2s windows)');
+    console.log('[Whisper] Continuous transcription started (1s interval, 3.5s windows, overlap-deduped)');
   }
 
   private stopContinuousTranscription(): void {
@@ -363,18 +398,40 @@ export class WhisperTranscriber extends EventEmitter {
     const audioWindow = this.getRollingBufferWindow(windowMs);
     if (audioWindow.length === 0) return;
 
-    this.pendingTranscriptions++;
+    // Do not pay for silence: a muted endpoint or a paused call would otherwise
+    // POST a silent WAV every second (cost) and risk hallucinated filler text.
+    if (this.isSilent(audioWindow)) return;
+
+    const seq = this.microSeq++;
     const timestamp = Date.now();
+    this.pendingTranscriptions++;
 
     try {
       const text = await this.transcribeAudioBuffer(audioWindow);
-      if (text.trim() && !this.isHallucination(text)) {
-        this.onTranscript?.(this.createTranscriptSegment({ text, timestamp }));
-      }
+      const usable = text.trim() && !this.isHallucination(text) ? text : '';
+      if (seq >= this.nextEmitSeq) this.microResults.set(seq, { text: usable, timestamp });
     } catch (e) {
       console.error('[Whisper] Micro-transcription error:', e);
+      if (seq >= this.nextEmitSeq) this.microResults.set(seq, { text: '', timestamp });
     } finally {
       this.pendingTranscriptions--;
+      this.flushMicroResults();
+    }
+  }
+
+  /** Emit buffered windows strictly in submission order. */
+  private flushMicroResults(): void {
+    for (;;) {
+      const next = this.microResults.get(this.nextEmitSeq);
+      if (!next) break;
+      this.microResults.delete(this.nextEmitSeq);
+      this.nextEmitSeq += 1;
+      if (next.text) this.emitTranscript(next.text, next.timestamp);
+    }
+    // A request that never settles must not stall the queue forever.
+    if (this.microResults.size > 40) {
+      this.microResults.clear();
+      this.nextEmitSeq = this.microSeq;
     }
   }
 
@@ -393,20 +450,6 @@ export class WhisperTranscriber extends EventEmitter {
     // Start continuous transcription if not running
     if (!this.isContinuousTranscribing && this.isInitialized) {
       this.startContinuousTranscription();
-    }
-
-    // Legacy buffer-based transcription (for backwards compat)
-    // This runs in parallel with continuous transcription
-    this.bufferDuration += (audioData.length / this.BYTES_PER_SAMPLE / this.SAMPLE_RATE) * 1000;
-    
-    while (this.bufferDuration > 60000 && this.audioBuffer.length > 1) {
-      const dropped = this.audioBuffer.shift();
-      if (!dropped) break;
-      this.bufferDuration -= (dropped.length / this.BYTES_PER_SAMPLE / this.SAMPLE_RATE) * 1000;
-    }
-
-    if (this.bufferDuration >= this.bufferTargetMs) {
-      await this.transcribeBuffer();
     }
   }
 
@@ -433,6 +476,11 @@ export class WhisperTranscriber extends EventEmitter {
       const text = await this.transcribeAudioBuffer(audioWindow);
       if (text.trim() && !this.isHallucination(text)) {
         const segment = this.createTranscriptSegment({ text, timestamp: atTimestamp ?? Date.now() });
+        // Manual trigger always emits, but remember the words so the next
+        // continuous window does not repeat them.
+        this.committedWords.push(...text.trim().split(/\s+/).map((w) => w.toLowerCase().replace(/[^a-z0-9']/g, '')).filter(Boolean));
+        if (this.committedWords.length > 300) this.committedWords = this.committedWords.slice(-300);
+        this.lastEmittedAt = Date.now();
         this.onTranscript?.(segment);
         return text;
       }
@@ -446,57 +494,17 @@ export class WhisperTranscriber extends EventEmitter {
   // TRANSCRIPTION IMPLEMENTATION
   // ============================================================
 
-  private async transcribeBuffer(): Promise<void> {
-    if (this.audioBuffer.length === 0 || this.isProcessing) return;
-    this.isProcessing = true;
-
-    try {
-      const pcm = Buffer.concat(this.audioBuffer);
-      this.audioBuffer = [];
-      this.bufferDuration = 0;
-
-      if (this.isSilent(pcm)) return;
-
-      const tempDir = path.join(os.tmpdir(), 'interview-claudepilte-whisper');
-      fs.mkdirSync(tempDir, { recursive: true });
-      const wavFile = path.join(tempDir, `audio_${Date.now()}.wav`);
-      this.writeWav(pcm, wavFile);
-
-      if (this.settings.transcriptionProvider === 'api') {
-        const text = await this.transcribeWithApi(wavFile);
-        try { fs.unlinkSync(wavFile); } catch {}
-        if (text.trim() && !this.isHallucination(text)) {
-          this.onTranscript?.(this.createTranscriptSegment({ text }));
-        }
-        return;
-      }
-
-      const whisperPath = await this.getWhisperBinary();
-      const modelPath = await this.getModelPath();
-      if (!whisperPath) throw new Error('whisper.cpp binary not available');
-
-      const text = await this.runWhisper(whisperPath, modelPath, wavFile);
-      try { fs.unlinkSync(wavFile); } catch {}
-
-      if (text.trim() && !this.isHallucination(text)) {
-        this.onTranscript?.(this.createTranscriptSegment({ text }));
-      }
-    } catch (error) {
-      console.error('[Whisper] transcription error:', error);
-    } finally {
-      this.isProcessing = false;
-    }
-  }
-
   private async transcribeAudioBuffer(audioBuffer: Buffer): Promise<string> {
     if (this.settings.transcriptionProvider === 'api') {
       const tempDir = path.join(os.tmpdir(), 'interview-claudepilte-whisper');
       fs.mkdirSync(tempDir, { recursive: true });
-      const wavFile = path.join(tempDir, `micro_${Date.now()}.wav`);
+      const wavFile = path.join(tempDir, `micro_${Date.now()}_${this.tempFileCounter++}.wav`);
       this.writeWav(audioBuffer, wavFile);
-      const text = await this.transcribeWithApi(wavFile);
-      try { fs.unlinkSync(wavFile); } catch {}
-      return text;
+      try {
+        return await this.transcribeWithApi(wavFile);
+      } finally {
+        try { fs.unlinkSync(wavFile); } catch {}
+      }
     }
 
     const whisperPath = await this.getWhisperBinary();
@@ -508,7 +516,6 @@ export class WhisperTranscriber extends EventEmitter {
   private async transcribeWithApi(wavFile: string): Promise<string> {
     const { baseUrl: base, apiKey: key, model } = this.activeApiProfile();
     if (!base) throw new Error('Transcription API not configured');
-    if (!key) throw new Error('Transcription API key missing');
 
     const wav = fs.readFileSync(wavFile);
     const form = new FormData();
@@ -516,12 +523,19 @@ export class WhisperTranscriber extends EventEmitter {
     form.append('model', model);
     form.append('response_format', 'json');
     if (this.languageCode && this.languageCode !== 'auto') form.append('language', this.languageCode);
+    const keyterms = this.keytermsPrompt();
+    if (keyterms) form.append('prompt', keyterms);
 
+    // A provider that never answers must not freeze the pipeline forever.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
     const res = await fetch(`${base}/audio/transcriptions`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${key}` },
+      // Local whisper servers often run without auth — only send a Bearer when a key exists.
+      headers: key ? { Authorization: `Bearer ${key}` } : undefined,
       body: form,
-    });
+      signal: controller.signal,
+    }).finally(() => clearTimeout(timer));
     const raw = await res.text();
     if (!res.ok) throw new Error(`Transcription API HTTP ${res.status}: ${raw.slice(0, 300)}`);
     try {
@@ -545,6 +559,9 @@ export class WhisperTranscriber extends EventEmitter {
         args.push('--no-gpu');
       }
 
+      const keyterms = this.keytermsPrompt();
+      if (keyterms) args.push('--prompt', keyterms);
+
       const child = spawn(binary, args, { 
         windowsHide: true,
         stdio: typeof wavFileOrBuffer === 'string' ? 'ignore' : ['pipe', 'pipe', 'pipe']
@@ -555,16 +572,19 @@ export class WhisperTranscriber extends EventEmitter {
         child.stdin.end();
       }
 
-      this.whisperProcess = child;
+      this.whisperProcesses.add(child);
 
       let stdout = '';
       let stderr = '';
       child.stdout?.on('data', (d: Buffer) => (stdout += d.toString()));
       child.stderr?.on('data', (d: Buffer) => (stderr += d.toString()));
 
-      child.on('error', reject);
+      child.on('error', (error) => {
+        this.whisperProcesses.delete(child);
+        reject(error);
+      });
       child.on('close', (code) => {
-        this.whisperProcess = null;
+        this.whisperProcesses.delete(child);
         const out = stdout.trim();
         if (code === 0) return resolve(this.cleanText(out));
         if (out) return resolve(this.cleanText(out));
@@ -640,8 +660,60 @@ export class WhisperTranscriber extends EventEmitter {
       .trim();
   }
 
-  private createTranscriptSegment(result: { text: string; timestamp?: number }): TranscriptSegment {
-    const now = result.timestamp ?? Date.now();
+  /**
+   * Append a transcription window to the running transcript without repeating
+   * words an overlapping window already produced. This is what stops the AI
+   * from seeing the same question dozens of times and answering it repeatedly.
+   */
+  private emitTranscript(rawText: string, timestamp: number): void {
+    const words = rawText.trim().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return;
+    const now = Date.now();
+
+    // After a long pause the previous context no longer applies.
+    if (now - this.lastEmittedAt > 45000) this.committedWords = [];
+
+    const norm = (word: string) => word.toLowerCase().replace(/[^a-z0-9']/g, '');
+    const committedTail = this.committedWords.slice(-40).map(norm);
+    const incoming = words.map(norm);
+
+    // Longest suffix of the committed transcript matching this window's prefix.
+    let overlap = 0;
+    for (let k = Math.min(committedTail.length, incoming.length); k > 0; k -= 1) {
+      let matches = true;
+      for (let i = 0; i < k; i += 1) {
+        if (committedTail[committedTail.length - k + i] !== incoming[i]) {
+          matches = false;
+          break;
+        }
+      }
+      if (matches) {
+        overlap = k;
+        break;
+      }
+    }
+
+    const remainder = words.slice(overlap);
+    const remainderNorm = remainder.map(norm).filter(Boolean);
+    if (remainderNorm.length === 0) return; // pure repeat of already-emitted audio
+
+    this.committedWords.push(...remainderNorm);
+    if (this.committedWords.length > 300) this.committedWords = this.committedWords.slice(-300);
+    this.lastEmittedAt = now;
+    this.onTranscript?.(this.createTranscriptSegment({ text: remainder.join(' '), timestamp }));
+  }
+
+  /** Forget overlap state (new listening session / manual reset). */
+  resetTranscriptState(): void {
+    this.committedWords = [];
+    this.lastEmittedAt = 0;
+    this.microResults.clear();
+    // Keep the sequence monotonic: requests that were already in flight belong
+    // to the previous session and must be ignored, not emitted after a reset.
+    this.nextEmitSeq = this.microSeq;
+  }
+
+  private createTranscriptSegment(result: { text: string; timestamp?: number }): TranscriptSegment {    const now = result.timestamp ?? Date.now();
     return {
       id: `seg_${++this.segmentId}_${now}`,
       speaker: this.detectSpeaker(result.text),
@@ -653,6 +725,12 @@ export class WhisperTranscriber extends EventEmitter {
   }
 
   private detectSpeaker(text: string): 'interviewer' | 'candidate' | 'system' {
+    // Meeting mode: when only the call output is captured, every segment is the
+    // other side of the call. Guessing from question words alone mislabels
+    // statements like "So, my team owns the payments service".
+    if (this.settings.microphoneEnabled === false && this.settings.systemAudioEnabled !== false) {
+      return 'interviewer';
+    }
     const questionPatterns = [
       /\?$/, 
       /^(what|how|why|when|where|who|which|can you|could you|tell me|describe|explain|define)\b/i,
@@ -671,7 +749,6 @@ export class WhisperTranscriber extends EventEmitter {
     try {
       const { baseUrl: base, apiKey: key, model, name } = this.activeApiProfile();
       if (!base) return { success: false, error: 'Add a transcription API first (Settings → API → Transcription), then test.' };
-      if (!key) return { success: false, error: `API key missing for “${name}”.` };
 
       const pcm = Buffer.alloc(this.SAMPLE_RATE * this.BYTES_PER_SAMPLE); // 1s s16le silence
       const wav = this.makeWav(pcm);
@@ -682,7 +759,7 @@ export class WhisperTranscriber extends EventEmitter {
 
       const res = await fetch(`${base}/audio/transcriptions`, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${key}` },
+        headers: key ? { Authorization: `Bearer ${key}` } : undefined,
         body: form,
       });
       const raw = await res.text();
@@ -702,14 +779,13 @@ export class WhisperTranscriber extends EventEmitter {
 
   async shutdown(): Promise<void> {
     this.stopContinuousTranscription();
-    if (this.whisperProcess) {
-      try { this.whisperProcess.kill(); } catch {}
-      this.whisperProcess = null;
+    this.resetTranscriptState();
+    for (const child of this.whisperProcesses) {
+      try { child.kill(); } catch {}
     }
+    this.whisperProcesses.clear();
     this.isInitialized = false;
     this.rollingBuffer = Buffer.alloc(0);
-    this.bufferTimestamps = [];
-    this.audioBuffer = [];
-    this.bufferDuration = 0;
+    this.bufferChunks = [];
   }
 }

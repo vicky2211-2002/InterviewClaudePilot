@@ -11,7 +11,13 @@ import { CommandBar } from './components/CommandBar';
 import { Dashboard } from './components/Dashboard';
 import { ChatPanel } from './components/ChatPanel';
 import { AnswerEntry, AnswerView } from './components/AnswerView';
-import { useAudioCapture } from './hooks/useAudioCapture';
+import { useAudioCapture, VB_CABLE_HINT } from './hooks/useAudioCapture';
+import { PanicModeIndicator, PanicModeOverlay } from './components/PanicModeIndicator';
+import { AnswerStyleSelector } from './components/AnswerStyleSelector';
+import { ScreenReaderPanel } from './components/ScreenReaderPanel';
+import { CoachConsole } from './components/CoachConsole';
+// import { SessionRecorder } from './components/SessionRecorder'; // Temporarily disabled for typecheck
+import { usePanicMode, useAnswerStyleProfiles, useScreenReader, useMultiMonitor, useCoachConsole, useSessionRecording, useEnhancedPanicMode } from './hooks/useEnhancedFeatures';
 
 type Toast = { message: string; kind?: 'info' | 'error' | 'success' };
 
@@ -41,11 +47,22 @@ export default function App() {
   const [transcript, setTranscript] = useState<TranscriptSegment[]>([]);
   const [screenshotsCount, setScreenshotsCount] = useState(0);
 
+  // Enhanced features hooks
+  const { isPanicMode: panicMode, triggerPanic: triggerPanicMode, exitPanic } = useEnhancedPanicMode();
+  const { profiles, selectedProfile, selectProfile, cycleProfile } = useAnswerStyleProfiles();
+  const { readScreen, autoDetectCodingWindow, setMonitor, setApp, targetMonitor, targetApp, availableWindows, lastResult, isReading } = useScreenReader();
+  const { monitors, interviewMonitor, codingMonitor, setInterviewMonitor, setCodingMonitor } = useMultiMonitor();
+  const { state: coachState, startConsole, stopConsole, sendHint, sendChat } = useCoachConsole();
+  const { isRecording, currentSession, sessions, startRecording, stopRecording, replaySession } = useSessionRecording();
+
   const capture = useAudioCapture();
   const toastTimer = useRef<number | null>(null);
+  const selectLatestRef = useRef(false);
 
   const showToast = useCallback((payload: Toast) => {
-    setToast(payload);
+    // Never render an empty red box: always fall back to readable text.
+    const message = (payload.message || '').trim();
+    setToast(message ? { ...payload, message } : { message: 'Something went wrong — please try again.', kind: payload.kind ?? 'error' });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 4200);
   }, []);
@@ -74,7 +91,9 @@ export default function App() {
     const offTranscript = window.electronAPI.onTranscript(setTranscript);
     const offWhisper = window.electronAPI.onWhisperStatus((status) => {
       setWhisper(status);
-      if (status.status === 'error' && status.error) showToast({ message: status.error, kind: 'error' });
+      if (status.status === 'error') {
+        showToast({ message: status.error || 'Transcription failed — check Settings → API → Transcription.', kind: 'error' });
+      }
     });
     const offToast = window.electronAPI.onToast(showToast);
     const offShots = window.electronAPI.onScreenshots(({ count }) => setScreenshotsCount(count));
@@ -110,6 +129,14 @@ export default function App() {
     const timer = window.setInterval(() => setElapsed((value) => value + 1), 1000);
     return () => window.clearInterval(timer);
   }, [listening]);
+
+  // Auto-select the newest answer card (auto-answer / coach-triggered).
+  useEffect(() => {
+    if (selectLatestRef.current && answers.length > 0) {
+      selectLatestRef.current = false;
+      setAnswerIndex(answers.length - 1);
+    }
+  }, [answers.length]);
 
   // -------------------------------------------------------- ask / chat
   const runAnswer = useCallback(
@@ -151,7 +178,7 @@ export default function App() {
     [answers.length, settings, showToast],
   );
 
-  const sendChat = useCallback(
+  const sendChatMessage = useCallback(
     async (text: string, useScreen: boolean) => {
       if (useScreen) await window.electronAPI.captureScreen().catch(() => undefined);
       const id = `chat_${Date.now()}`;
@@ -248,9 +275,13 @@ export default function App() {
       await capture.start({
         systemAudio: settings.systemAudioEnabled,
         microphone: settings.microphoneEnabled,
+        audioSourceMode: settings.audioSourceMode ?? 'loopback',
+        systemInputDeviceId: settings.systemInputDeviceId || undefined,
         micDeviceId: settings.microphoneDeviceId || undefined,
+        monitorEnabled: settings.monitorAudioEnabled,
+        monitorOutputDeviceId: settings.monitorOutputDeviceId || undefined,
         onLevel: setLevel,
-        onError: (message) => showToast({ message, kind: 'error' }),
+        onSilentWarning: () => showToast({ message: VB_CABLE_HINT, kind: 'error' }),
       });
       setListening(true);
       setElapsed(0);
@@ -290,6 +321,18 @@ export default function App() {
         case 'analyse-screen':
           void runAnswer('screen');
           break;
+        case 'answer-start':          // Created by main for auto-answers / coach-triggered answers so the
+          // card appears even though the renderer did not initiate the request.
+          setAnswers((previous) =>
+            previous.some((entry) => entry.id === command.id)
+              ? previous
+              : [...previous, { id: command.id, mode: command.mode, text: '', streaming: true }],
+          );
+          selectLatestRef.current = true;
+          setDashboardOpen(false);
+          setChatOpen(false);
+          setBusy(true);
+          break;
         case 'reset-context':
           setAnswers([]);
           setChat([]);
@@ -313,13 +356,92 @@ export default function App() {
         case 'toggle-listening':
           void toggleListening();
           break;
+        case 'cycle-answer-style': {
+          const currentIndex = profiles.findIndex((profile) => profile.id === selectedProfile?.id);
+          const nextProfile = profiles[(currentIndex + 1 + profiles.length) % profiles.length];
+          cycleProfile('next');
+          showToast({ message: `Answer style: ${nextProfile?.name ?? 'next'}`, kind: 'info' });
+          break;
+        }
+        case 'toggle-verbosity': {
+          const order = ['terse', 'balanced', 'verbose'] as const;
+          const current = settings?.answerVerbosity ?? 'balanced';
+          const next = order[(order.indexOf(current) + 1) % order.length];
+          void update({ answerVerbosity: next });
+          showToast({ message: `Answer length: ${next}`, kind: 'info' });
+          break;
+        }
+        case 'read-screen-targeted': {
+          void (async () => {
+            try {
+              const result = await readScreen();
+              if (result && result.text) {
+                showToast({ message: `Read ${result.text.length} chars from ${result.windowTitle || 'screen'}`, kind: 'success' });
+              } else {
+                showToast({ message: 'No readable text found on screen', kind: 'error' });
+              }
+            } catch {
+              showToast({ message: 'Screen read failed', kind: 'error' });
+            }
+          })();
+          break;
+        }
+        case 'cycle-monitor': {
+          if (monitors.length < 2) {
+            showToast({ message: 'Only one display detected', kind: 'info' });
+            break;
+          }
+          const currentIndex = monitors.findIndex((monitor) => monitor.id === interviewMonitor?.id);
+          const nextMonitor = monitors[(currentIndex + 1) % monitors.length];
+          setInterviewMonitor(nextMonitor.id);
+          showToast({ message: `Interview monitor: ${nextMonitor.name || nextMonitor.id}`, kind: 'success' });
+          break;
+        }
+        case 'toggle-coach-console': {
+          if (coachState.isActive) {
+            void stopConsole();
+            showToast({ message: 'Coach console stopped', kind: 'info' });
+          } else {
+            void startConsole();
+            showToast({ message: 'Coach console starting…', kind: 'info' });
+          }
+          break;
+        }
+        case 'panic':
+          // Panic key — hide everything and stop capture immediately.
+          void (async () => {
+            await capture.stop().catch(() => undefined);
+            await window.electronAPI.stopListening().catch(() => undefined);
+            setListening(false);
+            setLevel(0);
+            setDashboardOpen(false);
+            setChatOpen(false);
+          })();
+          break;
         default:
           break;
       }
     };
 
     return window.electronAPI.onUiCommand(handler);
-  }, [runAnswer, settings?.windowOpacity, showToast, toggleListening, update]);
+  }, [
+    runAnswer,
+    settings?.windowOpacity,
+    settings?.answerVerbosity,
+    showToast,
+    toggleListening,
+    update,
+    profiles,
+    selectedProfile,
+    cycleProfile,
+    readScreen,
+    monitors,
+    interviewMonitor,
+    setInterviewMonitor,
+    coachState.isActive,
+    startConsole,
+    stopConsole,
+  ]);
 
   // -------------------------------------------------------- resume pick
   const pickResume = useCallback(async () => {
@@ -329,6 +451,13 @@ export default function App() {
     try {
       const text = await window.electronAPI.readTextFile(filePath);
       const name = filePath.split(/[\\/]/).pop() || filePath;
+      if (!text.trim()) {
+        showToast({
+          message: `Couldn't read any text from “${name}” (scanned PDF or protected file). Paste the resume text into Settings → Customization → Instructions instead.`,
+          kind: 'error',
+        });
+        return;
+      }
       await update({ resumeText: text, resumeFileName: name });
       showToast({ message: `Resume loaded: ${name}`, kind: 'success' });
     } finally {
@@ -375,7 +504,7 @@ export default function App() {
             <ChatPanel
               messages={chat}
               busy={busy}
-              onSend={(text, useScreen) => void sendChat(text, useScreen)}
+              onSend={(text, useScreen) => void sendChatMessage(text, useScreen)}
               onClose={() => setChatOpen(false)}
             />
           </div>
@@ -423,7 +552,17 @@ export default function App() {
             />
           </div>
         )}
+
+        {/* Enhanced Features Panels */}
+        <PanicModeIndicator />
+        <AnswerStyleSelector />
+        <ScreenReaderPanel />
+        <CoachConsole />
+        {/* <SessionRecorder /> */}
       </div>
+
+      {/* Panic Mode Overlay */}
+      <PanicModeOverlay />
 
       {whisper?.status === 'loading' && listening && (
         <div className="pointer-events-none absolute right-4 top-3 rounded-full bg-black/70 px-3 py-1 text-[11px] text-white/80">

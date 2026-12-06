@@ -9,6 +9,14 @@ import type {
   UiCommand,
   WhisperStatus,
   VisionCapableModel,
+  AudioDevice as SharedAudioDevice,
+  AudioCaptureMode,
+  ScreenReadResult,
+  TargetWindow,
+  MonitorInfo,
+  SessionRecording,
+  DiarizationResult,
+  AnswerStyleProfile,
 } from './types';
 import type { BridgeStatus } from '../shared/bridge';
 
@@ -33,7 +41,7 @@ const api = {
   testTranscription: () => ipcRenderer.invoke('test-transcription'),
 
   // Audio
-  getAudioDevices: (): Promise<AudioDevice[]> => ipcRenderer.invoke('get-audio-devices'),
+  getAudioDevices: (): Promise<SharedAudioDevice[]> => ipcRenderer.invoke('get-audio-devices'),
   getLoopbackSource: () => ipcRenderer.invoke('get-loopback-source'),
   sendAudioChunk: (pcm: ArrayBuffer) => ipcRenderer.send('audio-chunk', pcm),
   startListening: () => ipcRenderer.invoke('start-listening'),
@@ -42,6 +50,8 @@ const api = {
   onTranscript: (cb: (segments: TranscriptSegment[]) => void) => subscribe('transcript-update', cb),
   onAudioLevel: (cb: (level: number) => void) => subscribe('audio-level', cb),
   onWhisperStatus: (cb: (status: WhisperStatus) => void) => subscribe('whisper-status', cb),
+  getAudioMode: () => ipcRenderer.invoke('get-audio-mode'),
+  setAudioDevice: (deviceId: string, loopback: boolean) => ipcRenderer.invoke('set-audio-device', { deviceId, loopback }),
 
   // AI
   ask: (request: AskRequest): Promise<{ ok: boolean; error?: string; code?: string }> => ipcRenderer.invoke('ask', request),
@@ -74,6 +84,8 @@ const api = {
 
   // Misc
   getAppVersion: (): Promise<string> => ipcRenderer.invoke('get-app-version'),
+  exportTranscript: (text: string): Promise<{ ok: boolean; path?: string; error?: string }> =>
+    ipcRenderer.invoke('export-transcript', text),
 
   // Coach bridge (LAN) — InterviewClaudePilte additions
   getBridgeStatus: (): Promise<BridgeStatus> => ipcRenderer.invoke('getBridgeStatus'),
@@ -91,6 +103,54 @@ const api = {
   onCoachEdit: (
     callback: (payload: { action: 'add' | 'update' | 'delete'; segment: TranscriptSegment }) => void,
   ) => subscribe('coach-edit', callback),
+
+  // Enhanced Features (Phase 1)
+  // Screen Reading
+  readScreen: (options?: { targetApp?: string; monitorId?: string }) => ipcRenderer.invoke('read-screen', options),
+  getScreenWindows: () => ipcRenderer.invoke('get-screen-windows'),
+  setScreenTargetMonitor: (monitorId: string) => ipcRenderer.invoke('set-screen-target-monitor', monitorId),
+  setScreenTargetApp: (appName: string | null) => ipcRenderer.invoke('set-screen-target-app', appName),
+
+  // Stealth Management
+  applyStealth: () => ipcRenderer.invoke('apply-stealth'),
+  removeStealth: () => ipcRenderer.invoke('remove-stealth'),
+  triggerPanic: () => ipcRenderer.invoke('trigger-panic'),
+
+  // Multi-monitor
+  getMonitors: () => ipcRenderer.invoke('get-monitors'),
+  setInterviewMonitor: (monitorId: string) => ipcRenderer.invoke('set-interview-monitor', monitorId),
+  setCodingMonitor: (monitorId: string) => ipcRenderer.invoke('set-coding-monitor', monitorId),
+
+  // Session Recording
+  startSessionRecording: () => ipcRenderer.invoke('start-session-recording'),
+  stopSessionRecording: () => ipcRenderer.invoke('stop-session-recording'),
+  replaySession: (sessionId: string, passphrase: string) => ipcRenderer.invoke('replay-session', { sessionId, passphrase }),
+  deleteSession: (sessionId: string) => ipcRenderer.invoke('delete-session', sessionId),
+
+  // Panic Mode
+  triggerPanicMode: () => ipcRenderer.invoke('trigger-panic'),
+
+  // Desktop capturer audio (from renderer)
+  sendDesktopCapturerAudioChunk: (pcm: ArrayBuffer) => ipcRenderer.send('desktop-capturer-audio-chunk', pcm),
+  notifyDesktopCapturerReady: () => ipcRenderer.send('desktop-capturer-ready'),
+
+  // Multi-monitor info
+  getMonitorsList: () => ipcRenderer.invoke('get-monitors'),
+  setInterviewMonitorId: (monitorId: string) => ipcRenderer.invoke('set-interview-monitor', monitorId),
+  setCodingMonitorId: (monitorId: string) => ipcRenderer.invoke('set-coding-monitor', monitorId),
+
+  // IPC Renderer (for direct access)
+  ipcRenderer: {
+    invoke: (channel: string, ...args: any[]) => ipcRenderer.invoke(channel, ...args),
+    send: (channel: string, ...args: any[]) => ipcRenderer.send(channel, ...args),
+    on: (channel: string, listener: (...args: any[]) => void) => {
+      ipcRenderer.on(channel, listener);
+      return () => ipcRenderer.removeListener(channel, listener);
+    },
+    removeListener: (channel: string, listener: (...args: any[]) => void) => {
+      ipcRenderer.removeListener(channel, listener);
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('electronAPI', api);

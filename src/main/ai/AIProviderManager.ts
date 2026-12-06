@@ -222,11 +222,17 @@ export class AIProviderManager extends EventEmitter {
     }
 
     // Custom model registered as custom_<modelId>
+    // Look up the actual model name (the `model` field) from the custom model config
+    let actualModelName = modelName;
+    if (providerId === 'custom') {
+      const customModel = this.customModels.find((m) => `custom:${m.id}` === modelId);
+      if (customModel) actualModelName = customModel.model || modelName;
+    }
     const customModelProvider = this.providers.get(`custom_${modelName}`);
-    if (customModelProvider) return { provider: customModelProvider, modelName };
+    if (customModelProvider) return { provider: customModelProvider, modelName: actualModelName };
 
     // Generic custom endpoint (only if it is usable for the requested model)
-    if (direct) return { provider: direct, modelName };
+    if (direct) return { provider: direct, modelName: actualModelName };
 
     // A bare model name (no "provider:" prefix) with a generic custom endpoint
     // configured: treat the whole string as the model name.
@@ -310,6 +316,13 @@ export class AIProviderManager extends EventEmitter {
 
   private buildSystemPrompt(): string {
     const context = this.buildContextPrompt();
+    const verbosityGuidance: Record<string, string> = {
+      terse: '- Be maximally concise: 3-6 short bullet points, no preamble, no filler.',
+      balanced: '- Keep responses under 200 words unless a detailed explanation is requested.',
+      verbose: '- Give a complete, well-structured answer with detail, examples and trade-offs.',
+    };
+    const verbosity = verbosityGuidance[this.settings?.answerVerbosity ?? 'balanced']
+      ?? verbosityGuidance.balanced;
     return `You are an expert interview assistant helping a candidate during a live interview.
 Provide concise, accurate, and helpful responses to interview questions.
 Focus on technical accuracy, clear communication, and practical examples.
@@ -317,7 +330,7 @@ Focus on technical accuracy, clear communication, and practical examples.
 ${context}
 
 Guidelines:
-- Keep responses under 200 words unless detailed explanation is requested
+${verbosity}
 - Use bullet points for clarity
 - Provide code examples when relevant
 - Be honest about uncertainty
@@ -992,14 +1005,29 @@ class CustomProvider extends BaseProvider {
     });
 
     let fullText = '';
+    let reasoningText = '';
     let tokensUsed: number | undefined;
     for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta?.content || '';
-      if (delta) {
-        fullText += delta;
-        onChunk(delta);
+      const delta = chunk.choices[0]?.delta as
+        | { content?: string; reasoning_content?: string }
+        | undefined;
+      const content = delta?.content || '';
+      if (content) {
+        fullText += content;
+        onChunk(content);
       }
+      // Reasoning models (Nemotron, DeepSeek-R1, …) stream their thinking in
+      // `reasoning_content`. If the token budget is spent there, `content`
+      // stays empty and the UI would show a blank answer.
+      if (delta?.reasoning_content) reasoningText += delta.reasoning_content;
       if (chunk.usage) tokensUsed = chunk.usage.total_tokens;
+    }
+
+    if (!fullText.trim() && reasoningText.trim()) {
+      console.warn('[AIProvider] reasoning-only response — surfacing reasoning as the answer');
+      const fallback = reasoningText.trim().slice(-4000);
+      fullText = fallback;
+      onChunk(fallback);
     }
 
     return { text: fullText, model: useModel, tokensUsed };
@@ -1031,14 +1059,26 @@ class CustomProvider extends BaseProvider {
     });
 
     let fullText = '';
+    let reasoningText = '';
     let tokensUsed: number | undefined;
     for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta?.content || '';
-      if (delta) {
-        fullText += delta;
-        onChunk(delta);
+      const delta = chunk.choices[0]?.delta as
+        | { content?: string; reasoning_content?: string }
+        | undefined;
+      const content = delta?.content || '';
+      if (content) {
+        fullText += content;
+        onChunk(content);
       }
+      if (delta?.reasoning_content) reasoningText += delta.reasoning_content;
       if (chunk.usage) tokensUsed = chunk.usage.total_tokens;
+    }
+
+    if (!fullText.trim() && reasoningText.trim()) {
+      console.warn('[AIProvider] reasoning-only vision response — surfacing reasoning as the answer');
+      const fallback = reasoningText.trim().slice(-4000);
+      fullText = fallback;
+      onChunk(fallback);
     }
 
     return { text: fullText, model: useModel, tokensUsed };

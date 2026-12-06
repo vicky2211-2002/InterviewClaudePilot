@@ -19,6 +19,79 @@ export interface AIModel {
   canReason?: boolean;      // R - reasoning, chain-of-thought (optional)
 }
 
+export interface AnswerStyleProfile {
+  id: string;
+  name: string;
+  systemPromptTemplate: string;
+  maxTokens: number;
+  temperature: number;
+  structureHints: string[];
+  verbosity: 'terse' | 'balanced' | 'verbose';
+}
+
+export interface ScreenReadResult {
+  text: string;
+  source: 'ocr' | 'accessibility' | 'clipboard';
+  bounds: { x: number; y: number; width: number; height: number };
+  appName: string;
+  windowTitle: string;
+  timestamp: number;
+}
+
+export interface TargetWindow {
+  id: string;
+  name: string;
+  appName: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  displayId: string;
+}
+
+export interface MonitorInfo {
+  id: string;
+  name: string;
+  bounds: { x: number; y: number; width: number; height: number };
+  workArea: { x: number; y: number; width: number; height: number };
+  scaleFactor: number;
+  isPrimary: boolean;
+}
+
+export interface SessionRecording {
+  id: string;
+  startedAt: number;
+  endedAt?: number;
+  candidateName: string;
+  companyName: string;
+  durationMinutes: number;
+}
+
+export interface AudioDevice {
+  /** Stable browser device id — must be passed to getUserMedia({deviceId}). */
+  deviceId: string;
+  name: string;
+  isLoopback: boolean;
+  isDefault: boolean;
+  sampleRates: number[];
+}
+
+export interface AudioCaptureMode {
+  type: 'wasapi-loopback' | 'wasapi-input' | 'desktop-capturer' | 'none';
+  deviceId?: string;
+  deviceName?: string;
+  isDefault: boolean;
+}
+
+export interface DiarizationSegment {
+  speaker: 'interviewer' | 'candidate' | 'unknown';
+  startTime: number;
+  endTime: number;
+  confidence: number;
+}
+
+export interface DiarizationResult {
+  segments: DiarizationSegment[];
+  numSpeakers: number;
+}
+
 export type AIProvider = 'openai' | 'anthropic' | 'google' | 'nvidia' | 'custom';
 
 export interface AIProviderConfig {
@@ -80,10 +153,21 @@ export interface ChatMessage {
 }
 
 export interface AudioDevice {
+  /** Stable browser device id — must be passed to getUserMedia({deviceId}). */
+  deviceId: string;
   name: string;
   isLoopback: boolean;
   isMicrophone: boolean;
 }
+
+/**
+ * How "system audio" (the interviewer / call output) is captured.
+ * - `loopback`: Electron desktopCapturer loopback of the default output — no
+ *   cable required, but blocked by some Realtek / Intel SST laptops.
+ * - `input`: capture a real input device (VB-Cable "CABLE Output", "Stereo Mix",
+ *   or a USB interface). The meeting app must be routed into it.
+ */
+export type AudioSourceMode = 'loopback' | 'input';
 
 export type DashboardTab = 'commands' | 'transcript' | 'coach' | 'session' | 'settings' | 'api';
 
@@ -101,6 +185,14 @@ export interface Settings {
   audioDeviceId: string;
   microphoneDeviceId: string;
   sampleRate: number;
+  /** Loopback (automatic) or capture a routed input device (VB-Cable / Stereo Mix). */
+  audioSourceMode: AudioSourceMode;
+  /** Input device id used when audioSourceMode === 'input' (e.g. CABLE Output). */
+  systemInputDeviceId: string;
+  /** Play the captured system audio back to the user's headphones so they can hear the call. */
+  monitorAudioEnabled: boolean;
+  /** Output device id for monitoring ('' = system default). */
+  monitorOutputDeviceId: string;
 
   // AI Models
   selectedModel: string;
@@ -132,8 +224,13 @@ export interface Settings {
   transcriptionProfiles: TranscriptionProfile[];
   selectedTranscriptionProfile: string;
   // Transcription sensitivity (for meeting audio)
-  transcriptionBufferMs: number; // Buffer target in ms (default 1500)
+  transcriptionBufferMs: number; // Transcription window length in ms (2000-8000, default 3500)
   transcriptionSilenceThreshold: number; // Silence threshold (default 0.001)
+  /**
+   * Comma-separated names / jargon to bias speech-to-text ("Kubernetes, Kafka,
+   * Shivani Babar, GenAI"). Huge accuracy win for names and niche tech terms.
+   */
+  transcriptionKeyterms: string;
 
   // Ultra Mode / Stealth
   ultraModeEnabled: boolean;
@@ -180,6 +277,30 @@ export interface Settings {
   /** Last AI feedback report, persisted so it survives a restart. */
   feedback: string;
   feedbackAt: number | null;
+
+  // Enhanced Features (Phase 1)
+  /** Selected answer style profile ID */
+  selectedAnswerStyleProfile: string;
+  /** How long answers should be (toggled live with Ctrl+Shift+V) */
+  answerVerbosity: 'terse' | 'balanced' | 'verbose';
+  /** Custom answer style profiles */
+  answerStyleProfiles: AnswerStyleProfile[];
+  /** Interview monitor ID for multi-monitor setup */
+  interviewMonitorId: string;
+  /** Coding monitor ID for multi-monitor setup */
+  codingMonitorId: string;
+  /** Enable local-first STT (whisper.cpp) */
+  localSTTEnabled: boolean;
+  /** Enable local-first LLM (llama.cpp) */
+  localLLMEnabled: boolean;
+  /** Path to local LLM model (llama.cpp) */
+  llamaModelPath: string;
+  /** Enable session recording */
+  sessionRecordingEnabled: boolean;
+  /** Enable Windows 10 fallback cloaking */
+  win10FallbackCloaking: boolean;
+  /** Enable panic mode hotkey */
+  panicHotkeyEnabled: boolean;
 }
 
 export interface AppState {
@@ -275,11 +396,18 @@ export type UiCommand =
   | { type: 'answer' }
   | { type: 'analyse-screen' }
   | { type: 'reset-context' }
+  | { type: 'answer-start'; id: string; mode: 'answer' | 'screen' }
+  | { type: 'panic' }
   | { type: 'scroll'; direction: 'up' | 'down' | 'left' | 'right' }
   | { type: 'opacity'; delta: number }
   | { type: 'move'; delta: number }
   | { type: 'listening'; active: boolean }
-  | { type: 'toggle-listening' };
+  | { type: 'toggle-listening' }
+  | { type: 'cycle-answer-style' }
+  | { type: 'toggle-verbosity' }
+  | { type: 'read-screen-targeted' }
+  | { type: 'cycle-monitor' }
+  | { type: 'toggle-coach-console' };
 
 export interface ElectronAPI {
   // Settings
@@ -354,6 +482,16 @@ export interface ElectronAPI {
 
   // Misc
   getAppVersion: () => Promise<string>;
+  /** Save the current transcript as a .txt file via a native save dialog. */
+  exportTranscript: (text: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
+
+  // IPC Renderer (for direct access)
+  ipcRenderer: {
+    invoke: (channel: string, ...args: any[]) => Promise<any>;
+    send: (channel: string, ...args: any[]) => void;
+    on: (channel: string, listener: (...args: any[]) => void) => () => void;
+    removeListener: (channel: string, listener: (...args: any[]) => void) => void;
+  };
 }
 
 declare global {

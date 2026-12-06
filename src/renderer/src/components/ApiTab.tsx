@@ -33,6 +33,7 @@ const LANGUAGES: { id: string; label: string }[] = [
 export function ApiTab({ settings, onUpdate }: ApiTabProps) {
   const [models, setModels] = useState<AIModelOption[]>([]);
   const [devices, setDevices] = useState<AudioDevice[]>([]);
+  const [outputDevices, setOutputDevices] = useState<{ deviceId: string; name: string }[]>([]);
   const [customBaseUrl, setCustomBaseUrl] = useState(settings.customBaseUrl || '');
   const [customKey, setCustomKey] = useState(settings.customApiKey || '');
   const [customModel, setCustomModel] = useState('');
@@ -58,21 +59,42 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
       .catch(() => undefined);
   };
 
-  const refreshDevices = () => {
-    navigator.mediaDevices
-      ?.enumerateDevices()
-      .then((list) =>
-        setDevices(
-          list
-            .filter((device) => device.kind === 'audioinput')
-            .map((device) => ({
-              name: device.label || `Microphone ${device.deviceId.slice(0, 6)}`,
-              isLoopback: /stereo mix|virtual|loopback|cable/i.test(device.label),
-              isMicrophone: true,
-            })),
-        ),
-      )
-      .catch(() => undefined);
+  const refreshDevices = async () => {
+    try {
+      const media = navigator.mediaDevices;
+      if (!media) return;
+      // Labels are hidden until the user grants mic permission at least once.
+      // A throwaway capture unlocks friendly names for both inputs and outputs.
+      try {
+        const probe = await media.getUserMedia({ audio: true });
+        probe.getTracks().forEach((track) => track.stop());
+      } catch {
+        /* permission denied — we still list generic names */
+      }
+      const list = await media.enumerateDevices();
+      setDevices(
+        list
+          .filter((device) => device.kind === 'audioinput')
+          .map((device) => ({
+            deviceId: device.deviceId,
+            name: device.label || `Microphone ${device.deviceId.slice(0, 6)}`,
+            isLoopback: /stereo mix|virtual|loopback|cable|vb-audio/i.test(device.label),
+            isMicrophone: true,
+            isDefault: device.deviceId === 'default',
+            sampleRates: [16000, 44100, 48000],
+          })),
+      );
+      setOutputDevices(
+        list
+          .filter((device) => device.kind === 'audiooutput')
+          .map((device) => ({
+            deviceId: device.deviceId,
+            name: device.label || `Output ${device.deviceId.slice(0, 6)}`,
+          })),
+      );
+    } catch {
+      /* ignore */
+    }
   };
 
   useEffect(() => {
@@ -471,6 +493,18 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
 
         {settings.transcriptionProvider === 'local' ? (
           <div className="mt-4 grid gap-3 md:grid-cols-2">
+            <div className="md:col-span-2">
+              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Keyterms / names (optional)</label>
+              <input
+                className="field"
+                placeholder="e.g. Kubernetes, Kafka, PostgreSQL, Shivani Babar, gen AI"
+                value={settings.transcriptionKeyterms ?? ''}
+                onChange={(event) => onUpdate({ transcriptionKeyterms: event.target.value })}
+              />
+              <p className="mt-1.5 text-[11px] text-gray-400">
+                Comma-separated jargon and proper nouns. Biases Whisper toward correct spellings (big win for accent-heavy and technical speech).
+              </p>
+            </div>
             <div>
               <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Whisper model (downloaded once)</label>
               <select
@@ -501,17 +535,17 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
               </select>
             </div>
             <div>
-              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Buffer target (ms)</label>
+              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Transcription window (ms)</label>
               <input
                 type="number"
                 className="field"
-                min="500"
-                max="5000"
-                step="100"
-                value={settings.transcriptionBufferMs ?? 1500}
-                onChange={(event) => onUpdate({ transcriptionBufferMs: parseInt(event.target.value) || 1500 })}
+                min="2000"
+                max="8000"
+                step="250"
+                value={settings.transcriptionBufferMs ?? 3500}
+                onChange={(event) => onUpdate({ transcriptionBufferMs: parseInt(event.target.value) || 3500 })}
               />
-              <p className="mt-1.5 text-[11px] text-gray-400">Lower = faster transcription (1500ms default). Increase if transcript is fragmented.</p>
+              <p className="mt-1.5 text-[11px] text-gray-400">How much audio each request covers (3500 ms default). Lower = faster but more fragmented; raise it for noisy audio or heavy accents.</p>
             </div>
             <div>
               <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Silence threshold</label>
@@ -536,6 +570,16 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
             )}
 
             {/* Add / edit form */}
+            <div>
+              <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Keyterms / names (optional)</label>
+              <input
+                className="field"
+                placeholder="e.g. Kubernetes, Kafka, PostgreSQL, Shivani Babar"
+                value={settings.transcriptionKeyterms ?? ''}
+                onChange={(event) => onUpdate({ transcriptionKeyterms: event.target.value })}
+              />
+              <p className="mt-1.5 text-[11px] text-gray-400">Sent as the ASR prompt so names and jargon come through correctly.</p>
+            </div>
             <div className="grid gap-3 md:grid-cols-2">
               <div className="md:col-span-2">
                 <label className="mb-1.5 block text-[13px] font-medium text-gray-700">Name</label>
@@ -671,7 +715,8 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
       <section className="section">
         <h3 className="text-[16px] font-semibold text-gray-900">Audio Sources</h3>
         <p className="mt-1 text-[14px] text-gray-500">
-          System audio is captured with a loopback device, so Stereo Mix is not required.
+          Choose how the interviewer / call output is captured. Loopback needs no cable; routed input works on
+          laptops whose Realtek / Intel SST driver blocks loopback.
         </p>
 
         <div className="mt-4 space-y-3">
@@ -684,6 +729,92 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
             />
             System audio (interviewer / call output)
           </label>
+
+          {settings.systemAudioEnabled && (
+            <div className="rounded-md border border-gray-200 bg-gray-50 p-3">
+              <span className="label-caps">System audio source</span>
+              <div className="mt-2 grid grid-cols-2 gap-2 rounded-lg border border-gray-200 bg-white p-1">
+                <button
+                  type="button"
+                  onClick={() => onUpdate({ audioSourceMode: 'loopback' })}
+                  className={`rounded-md px-3 py-2 text-left text-[12.5px] font-medium transition ${
+                    (settings.audioSourceMode ?? 'loopback') === 'loopback'
+                      ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                      : 'text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  Windows loopback
+                  <span className="block text-[11px] font-normal text-gray-400">automatic · no cable</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onUpdate({ audioSourceMode: 'input' })}
+                  className={`rounded-md px-3 py-2 text-left text-[12.5px] font-medium transition ${
+                    settings.audioSourceMode === 'input'
+                      ? 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200'
+                      : 'text-gray-500 hover:text-gray-800'
+                  }`}
+                >
+                  Input device (VB-Cable)
+                  <span className="block text-[11px] font-normal text-gray-400">CABLE Output / Stereo Mix</span>
+                </button>
+              </div>
+
+              {settings.audioSourceMode === 'input' && (
+                <div className="mt-3 flex items-center gap-2">
+                  <select
+                    className="field max-w-[420px]"
+                    value={settings.systemInputDeviceId}
+                    onChange={(event) => onUpdate({ systemInputDeviceId: event.target.value })}
+                  >
+                    <option value="">Default input</option>
+                    {devices.map((device) => (
+                      <option key={device.deviceId} value={device.deviceId}>
+                        {device.name}
+                        {device.isLoopback ? ' (virtual / cable)' : ''}
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => void refreshDevices()}
+                    className="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-[13px] text-gray-700"
+                  >
+                    Refresh
+                  </button>
+                </div>
+              )}
+
+              <label className="mt-3 flex items-center gap-3 text-[13.5px] text-gray-800">
+                <input
+                  type="checkbox"
+                  checked={settings.monitorAudioEnabled}
+                  onChange={(event) => onUpdate({ monitorAudioEnabled: event.target.checked })}
+                  className="h-4 w-4 accent-emerald-500"
+                />
+                Play captured call audio to my headphones
+              </label>
+              {settings.monitorAudioEnabled && (
+                <select
+                  className="field mt-2 max-w-[420px]"
+                  value={settings.monitorOutputDeviceId}
+                  onChange={(event) => onUpdate({ monitorOutputDeviceId: event.target.value })}
+                >
+                  <option value="">Default output</option>
+                  {outputDevices.map((device) => (
+                    <option key={device.deviceId} value={device.deviceId}>
+                      {device.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <p className="mt-2 text-[11.5px] text-gray-500">
+                If Windows output is set to “CABLE Input”, you stop hearing the meeting — turn on monitoring to hear it
+                again. Never monitor the microphone (feedback).
+              </p>
+            </div>
+          )}
+
           <label className="flex items-center gap-3 text-[14px] text-gray-800">
             <input
               type="checkbox"
@@ -703,20 +834,26 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
               >
                 <option value="">Default microphone</option>
                 {devices.map((device) => (
-                  <option key={device.name} value={device.name}>
+                  <option key={device.deviceId} value={device.deviceId}>
                     {device.name}
                   </option>
                 ))}
               </select>
               <button
                 type="button"
-                onClick={refreshDevices}
+                onClick={() => void refreshDevices()}
                 className="shrink-0 rounded-md border border-gray-300 px-3 py-2 text-[13px] text-gray-700"
               >
                 Refresh
               </button>
             </div>
           )}
+
+          <p className="text-[11.5px] text-gray-400">
+            VB-Cable setup (one-time): install from vb-audio.com/Cable → Windows Output = “CABLE Input”, Windows Input
+            = “CABLE Output” → in the meeting app pick Speaker = “CABLE Input” and Mic = your real mic. Then select
+            System audio source = “Input device (VB-Cable)” and choose “CABLE Output” above.
+          </p>
         </div>
       </section>
 

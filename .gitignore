@@ -6,11 +6,26 @@ release/
 !package-lock.json
 .DS_Store
 
+# Native addon build artifacts (compiled .node files)
+native/*/build/
+native/*/out/
+*.node
+
 # Whisper models (large, download on demand; never commit >100 MB binaries)
 resources/whisper/models/*.bin
 
+# ONNX models for speaker diarization (download on demand)
+resources/models/*.onnx
+
+# Tesseract OCR data (download on demand)
+resources/tesseract/*.traineddata
+
 # Legacy ffmpeg (should never ship; kept out of git)
 resources/ffmpeg/
+
+# Native addon build directories
+native/*/build/
+native/*/out/
 
 # Temporary CDP/smoke test artifacts
 out/
@@ -19,6 +34,8 @@ screens/
 *.wav
 *.png.tmp
 *.tmpout*
+app_log.txt
+run_log*.txt
 
 # Mock interview reports (SAVE_REPORT=1) — may contain resume-derived answers
 mock_interview_report.md

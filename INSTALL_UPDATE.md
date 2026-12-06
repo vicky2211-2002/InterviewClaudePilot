@@ -12,7 +12,7 @@
 > Historical note: this guide was adapted from the upstream **InterviewCopilot**
 > project. Version numbers referenced below (up to v1.2.9) and verification
 > results describe the upstream baseline; this project keeps its own version line
-> (`package.json`, currently `1.0.1`). Where the upstream docs mentioned a
+> (`package.json`, currently `1.0.10`). Where the upstream docs mentioned a
 > prebuilt installer, note that this repo does not ship one — build your own with
 > `npm run package`.
 
@@ -24,7 +24,7 @@ update an existing install without breaking anything.
 | Installer you build | `release/InterviewClaudePilte Setup <version>.exe` |
 | Prebuilt installer in this repo | **None** — build it yourself with `npm run package` |
 | GitHub repo | https://github.com/vicky2211-2002/InterviewClaudePilot |
-| Default install folder | `C:\Users\<YourName>\AppData\Local\Programs\InterviewClaudePilte\InterviewClaudePilte.exe` |
+| Default install folder | `C:\Users\<YourName>\AppData\Local\Programs\InterviewClaudePilte\SystemHost.exe` (electron-builder `executableName: SystemHost`) |
 | Settings file (user data) | `%APPDATA%\interviewclaudepilte\interview-claudepilte-settings.json` |
 | Whisper models | `%APPDATA%\interviewclaudepilte\whisper-models` |
 | Installer type | NSIS, **per-user**, no admin rights required (`asInvoker`) |
@@ -72,7 +72,7 @@ The `/S` flag runs the NSIS installer silently. The app installs to
    * No AI model is configured yet — open **Settings → API** and add your provider/key/model
 3. Verify the installed version:
    ```powershell
-   (Get-Item "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\InterviewClaudePilte.exe").VersionInfo
+   (Get-Item "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\SystemHost.exe").VersionInfo
    ```
 
 ---
@@ -89,6 +89,30 @@ The `/S` flag runs the NSIS installer silently. The app installs to
 3. Your settings and models are preserved — the installer only overwrites program files.
 4. Launch the app and confirm **footer/version** shows the new version and that your saved custom models are still present in **Settings → API**.
 
+> **What's new in v1.0.10 (Dec 2026):** audio that works on laptops where
+> loopback returns silence (dual source modes + VB-Cable input mode, headphone
+> monitoring, 16 kHz resampling fallback, 4 s silence watchdog), transcripts
+> that do not repeat (overlap de-duplication, turn-based question assembly,
+> 1.8 s auto-answer debounce, one answer per distinct question), answers that do
+> not invent metrics (grounding rules + used-story ledger), keyterms for names
+> and jargon, API keys encrypted at rest with DPAPI (`enc:v1:`), transcript
+> copy / save, and a panic key (`Ctrl+Shift+H`). **Critical bug fixes:**
+> - **"Analyse Screen repeats last verbal answer" FIXED** — screen mode now OCRs
+>   the screenshot, treats it as the ONLY source of truth, demotes transcript to
+>   BACKGROUND, and clears the screenshot buffer after each analysis.
+> - **Empty answer cards FIXED** — reasoning models (Nemotron) now stream
+>   `reasoning_content`; hard guard retries once and rejects blank responses.
+> - **27/27 shortcuts register** — duplicate IPC handlers removed.
+> **Native addons:** `stealth.node` (WDA_EXCLUDEFROMCAPTURE, `DWM_UNCLOAK` normal,
+> `DWM_CLOAK` panic-mode only, click-through, opacity) and `wasapi.node` in
+> `resources/native/`, compiled against Electron 28 headers with the Node
+> delay-load hook so they load inside Electron. **Tesseract OCR is bundled**
+> (`tesseract.exe` + DLLs + 5 traineddata in `resources/tesseract/`).
+> **pyannote ONNX models:** `pyannote-segmentation.onnx`
+> (5.9 MB) and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`.
+> Upgrading preserves settings; API keys written by older versions are encrypted
+> in place on first save.
+
 > **Note (upstream InterviewCopilot baseline — v1.1.0 through v1.2.9):** v1.1.0 added the transcription provider switch (Local/API), v1.1.1 verified both providers end‑to‑end, v1.2.0 adds **saved transcription endpoints** (add / edit / use / delete multiple STT APIs in Settings → API → Transcription), and v1.2.1 makes the overlay undetectable to cursor tracking (plain arrow cursor everywhere, no hand/pointer/I-beam changes over invisible widgets) and sanitizes provider errors so no API key can appear in the UI. v1.2.2 replaces every native hover tooltip (e.g. "Click to open dashboard") with in-page ones hidden by the capture protection — native OS tooltips were visible on screen shares. v1.2.3 adds a Screen vision toggle + optional vision model in Settings, and automatically falls back to a text-only answer when a model rejects screenshots (e.g. vLLM without --enable-multimodal). v1.2.4 makes Ctrl+H confirm each captured screenshot with a toast ("Screenshot captured (n/5)") and toasts at startup if a global shortcut could not register (e.g. another app claimed it) — previously both were silent. v1.2.5 adds the same confirmation toast to Ctrl+Delete ("Screenshot deleted (n left)" / "No screenshots to delete") — the shortcut and the in-app delete now share one code path. v1.2.6 changes Ctrl+←/→ horizontal movement from a hardcoded ±400 px to a dynamic ±25% of the screen work-area width, and clamps any stored legacy offset at startup. v1.2.7 reverts the v1.2.6 movement change at the user's request — Ctrl+←/→ is back to the hardcoded ±400 px with no startup clamp; the ±25%-of-screen dynamic cap is retired. v1.2.8 fixes horizontal movement for real: the renderer used CSS `padding-left`, which cannot go negative, so Ctrl+← never rendered (only Ctrl+→ worked). The overlay now slides via `transform: translateX` with a 120 ms transition, and the travel limit is ±75% of the screen work-area width in both directions. The installer picks up the updated renderer automatically. Upgrading from ≤ v1.1.x seeds your existing flat API configuration (e.g. the Groq `whisper-large-v3` setup) into a saved profile named `whisper-large-v3` on first launch — nothing is lost.
 
 ---
@@ -97,7 +121,7 @@ The `/S` flag runs the NSIS installer silently. The app installs to
 
 ### Smoke test (recommended)
 ```powershell
-Start-Process "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\InterviewClaudePilte.exe" -ArgumentList "--remote-debugging-port=9228"
+Start-Process "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\SystemHost.exe" -ArgumentList "--remote-debugging-port=9228"
 Start-Sleep -Seconds 15   # Whisper model load takes a few seconds; watch for "[Whisper] ready"
 ```
 Expect the app log to show `[Whisper] ready` and `overlay window created` (run the exe
@@ -135,11 +159,14 @@ For a full end-to-end answer-pipeline check (no paid key required), see
 | Coach Console: phone/browser shows "connecting" forever | Before v1.0.3: broken console page (syntax error). On v1.0.3+: Firewall / router AP-isolation / mobile data | If on v1.0.2 or older: update to v1.0.4 first. Otherwise Coach tab -> **Allow through Windows Firewall** (UAC), or elevated: `netsh advfirewall firewall add rule name="InterviewClaudePilte Coach Bridge" dir=in action=allow protocol=TCP localport=47821 profile=private` - if it persists: router AP/client isolation (use non-guest SSID or phone hotspot host), or mobile data (turn off). Self-test: `http://localhost:47821/` must load on this PC; see USER_GUIDE.md §5.4 |
 | "Analyse Screen" doesn't use screenshots / says "Model has no multimodal processing" | Screen Vision OFF, or model isn't multimodal, or endpoint rejects images | 1) Settings → API → Screen analysis (vision) → toggle **ON** 2) Use a multimodal model (GPT-4o, Claude 3.5 Sonnet, Gemini 1.5 Pro/Flash, NVIDIA Nemotron 3 Ultra Omni) 3) If using vLLM/self-hosted: start with `--enable-multimodal`. Vision status: CommandBar shows 🟢 green eye = ON, ⚪ gray = OFF |
 | "No audio captured yet" when pressing Answer | Listening is OFF, or no transcription provider configured, or audio was silent | 1) Press `Ctrl+Shift+L` to start listening (red mic icon = ON) 2) Settings → API → Transcription: configure Local (offline) or API (cloud) 3) Speak/play interview audio. Error now shows `Listening: ON/OFF | Transcript segments: N` + fix checklist |
-| System audio not captured in meetings (Teams/Zoom/Meet) — transcript shows only your voice | **Install VB-Cable** (https://vb-audio.com/Cable/): 1) Install VB-CABLE_Driver_Pack43.zip → Restart 2) Windows Sound: Output = `CABLE Input`, Input = `CABLE Output` 3) Meeting app: Speaker = `CABLE Input`, Mic = `CABLE Output` (or physical mic) 4) App Settings → Audio: System Audio = `CABLE Output` 4) Test: Play YouTube → `Ctrl+Shift+L` → Verify transcript captures audio |
+| System audio not captured in meetings (Teams/Zoom/Meet) — transcript shows only your voice | Loopback blocked (common on Realtek / Intel SST laptops) or nothing routed in | **v1.0.10+ has two source modes.** Try **Settings → API → Audio Sources → System audio source = Input device (VB-Cable)** first. Setup: 1) Install `VB-CABLE_Driver_Pack43.zip` from https://vb-audio.com/Cable/ → restart 2) Windows Sound: Output = `CABLE Input`, Input = `CABLE Output` 3) Meeting app: Speaker = `CABLE Input`, Mic = your real mic 4) App: System audio source = *Input device (VB-Cable)* → device `CABLE Output` 5) Tick **Play captured call audio to my headphones** and pick your headphones (otherwise you cannot hear the meeting) 6) Test: play YouTube → `Ctrl+Shift+L` → transcript should appear within ~2 s |
+| App is "listening" but nothing appears, and no error | Digital silence — the wrong endpoint or a muted source | v1.0.10+ shows a toast after 4 s of silence naming the exact setting. Check the CommandBar level meter, then switch source mode / device |
+| You cannot hear the meeting after routing to VB-Cable | Windows output goes into the cable, not your ears | Tick **Play captured call audio to my headphones** in Settings → API → Audio Sources and select your real output device |
 | Multiple screenshots not sent to vision | Pre-v1.0.4: only last screenshot was used | Update to v1.0.4+. Now all screenshots (up to 10 via `Ctrl+H`) are sent simultaneously. CommandBar badge shows count. |
 | Custom model capabilities unknown / wrong model picked | No capability labels on custom models | Update to v1.0.5+. Settings → API → Custom API → when adding/editing a model, tick **C** (coding), **T** (text), **I** (image/vision), **R** (reasoning). Badges `C T I R` appear on the model card for instant recognition. |
-| Force Transcribe (Ctrl+Shift+T) reads empty buffer / doesn't work | Pre-v1.0.8: silence gate dropped audio, rolling buffer empty | Update to v1.0.8+. 30-second ring buffer always retains audio. Force Transcribe (Ctrl+Shift+T) reads from 30s ring buffer at any timestamp. Continuous micro-transcription (2s windows every 500ms) catches short questions. WebRTC VAD replaces RMS silence gate. |
-| Transcription misses short questions like "introduce yourself" | Buffer target 3000ms missed short utterances | Update to v1.0.8+. Buffer target reduced to 1500ms. Continuous micro-transcription (2s windows every 500ms with 1.5s overlap) catches short questions. WebRTC VAD replaces RMS silence gate. |
+| Force Transcribe (Ctrl+Shift+T) reads empty buffer / doesn't work | Pre-v1.0.8: silence gate dropped audio, rolling buffer empty | Update to v1.0.8+. 30-second ring buffer always retains audio. Force Transcribe (Ctrl+Shift+T) reads from 30s ring buffer at any timestamp. WebRTC VAD replaces RMS silence gate. |
+| Transcription misses short questions like "introduce yourself" | Buffer target 3000ms missed short utterances | Update to v1.0.8+. Buffer target reduced to 1500ms. Continuous micro-transcription catches short questions. WebRTC VAD replaces RMS silence gate. |
+| Transcript lines repeat / the AI answers the same question repeatedly | Pre-v1.0.10 overlapping ASR windows re-emitted the same words | Update to v1.0.10+. Overlapping windows are de-duplicated (only the new tail is emitted), auto-answer is debounced 1.8 s, one answer per distinct question, and questions older than 90 s are dropped. |
 | Settings not loaded | Corrupt `settings.json` | Restore backup from step 1.2, or delete the file (app will regenerate defaults on next launch) |
 | Larger Whisper model missing | Not bundled; downloads on first use | Settings → API → Transcription → Whisper model → pick `small`/`medium`/`large-v3`; wait for one-time download to `%APPDATA%\interviewclaudepilte\whisper-models` |
 | Transcription garbage / mishears technical words | Local model too small (base) | Switch **Settings → API → Transcription → Whisper model** to `small`/`medium`, or switch the provider to **API (cloud)** with Base URL `https://api.openai.com/v1` (or Groq `https://api.groq.com/openai/v1`), model `whisper-1` — then click **Test connection** |
@@ -164,7 +191,7 @@ npm run package
 #  electron-builder's default: <productName> Setup <version>.<ext>)
 ```
 
-Version is controlled by `package.json` → `"version"` (currently `1.0.8` — bump as needed).
+Version is controlled by `package.json` → `"version"` (currently `1.0.10` — bump as needed).
 
 ---
 
@@ -193,7 +220,7 @@ Get-Process -Name InterviewClaudePilte -ErrorAction SilentlyContinue | Stop-Proc
 Start-Process "C:\path\to\InterviewClaudePilte Setup <version>.exe" -ArgumentList '/S' -Wait
 
 # Launch with debug port for smoke test
-Start-Process "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\InterviewClaudePilte.exe" -ArgumentList "--remote-debugging-port=9228"
+Start-Process "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\SystemHost.exe" -ArgumentList "--remote-debugging-port=9228"
 Start-Sleep -Seconds 15
 
 # Smoke test (screenshot-cap tool — see Section 4)

@@ -1,6 +1,6 @@
 {
   "name": "interviewclaudepilte",
-  "version": "1.0.9",
+  "version": "1.0.10",
   "description": "InterviewClaudePilte — real-time interview assistant with editable APIs, editable transcript and a built-in remote Coach Console (LAN bridge with live latency)",
   "author": "Shivani Babar",
   "license": "MIT",
@@ -10,9 +10,11 @@
     "dev": "electron .",
     "build": "npm run typecheck && npm run build:main && npm run build:renderer && npm run build:preload",
     "typecheck": "tsc --noEmit -p tsconfig.json",
-    "build:main": "esbuild src/main/main.ts --bundle --platform=node --target=node18 --format=cjs --external:electron --outfile=dist/main/main.js",
+    "build:main": "esbuild src/main/main.ts --bundle --platform=node --target=node18 --format=cjs --external:electron --external:onnxruntime-node --loader:.node=file --outfile=dist/main/main.js",
     "build:preload": "esbuild src/preload/preload.ts --bundle --platform=node --target=node18 --format=cjs --external:electron --outfile=dist/preload/preload.js",
     "build:renderer": "vite build",
+    "build:native": "cmd /c native\\stealth\\build_stealth.bat && cmd /c native\\wasapi\\build_wasapi.bat",
+    "download-models": "node scripts/download-models-v2.js",
     "start": "electron .",
     "package": "electron-builder --win nsis"
   },
@@ -26,6 +28,8 @@
     "katex": "^0.16.47",
     "lucide-react": "^0.294.0",
     "mammoth": "^1.13.0",
+    "node-addon-api": "^6.1.0",
+    "onnxruntime-node": "^1.31.1",
     "openai": "^4.20.0",
     "pdf-parse": "^1.1.1",
     "qrcode": "^1.5.4",
@@ -36,6 +40,7 @@
     "remark-gfm": "^4.0.1",
     "remark-math": "^6.0.0",
     "tailwind-merge": "^2.0.0",
+    "tesseract.js": "^5.0.0",
     "uuid": "^9.0.0",
     "ws": "^8.23.0",
     "zustand": "^4.4.0"
@@ -49,7 +54,9 @@
     "@types/uuid": "^9.0.0",
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^4.2.0",
+    "app-builder-bin": "^4.2.0",
     "autoprefixer": "^10.4.0",
+    "cmake-js": "^8.0.0",
     "electron": "^28.0.0",
     "electron-builder": "^24.9.0",
     "esbuild": "^0.21.5",
@@ -82,6 +89,32 @@
           "*.dll",
           "models/ggml-base.bin",
           "models/ggml-tiny.bin"
+        ]
+      },
+      {
+        "from": "resources/native",
+        "to": "native",
+        "filter": [
+          "*.node"
+        ]
+      },
+      {
+        "from": "resources/models",
+        "to": "models",
+        "filter": [
+          "*.onnx"
+        ]
+      },
+      {
+        "from": "resources/tesseract",
+        "to": "tesseract",
+        "filter": [
+          "*.traineddata",
+          "*.exe",
+          "*.dll",
+          "*.ttf",
+          "configs/**",
+          "tessconfigs/**"
         ]
       },
       {

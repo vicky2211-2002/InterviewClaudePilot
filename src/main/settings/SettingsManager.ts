@@ -1,4 +1,5 @@
-import Store from 'electron-store';
+﻿import Store from 'electron-store';
+import { safeStorage } from 'electron';
 import { Settings, AIModel, AIProvider } from '@shared/types';
 import * as path from 'path';
 
@@ -16,6 +17,10 @@ const DEFAULT_SETTINGS: Settings = {
   audioDeviceId: '',
   microphoneDeviceId: '',
   sampleRate: 16000,
+  audioSourceMode: 'loopback' as const,
+  systemInputDeviceId: '',
+  monitorAudioEnabled: false,
+  monitorOutputDeviceId: '',
 
   // AI Models
   selectedModel: '',
@@ -46,10 +51,11 @@ const DEFAULT_SETTINGS: Settings = {
   transcriptionProfiles: [],
   selectedTranscriptionProfile: '',
   // Transcription sensitivity (for meeting audio)
-  transcriptionBufferMs: 1500, // Buffer target in ms (default 1500)
+  transcriptionBufferMs: 3500, // Transcription window length in ms (2000-8000)
   transcriptionSilenceThreshold: 0.001, // Silence threshold (default 0.001)
+  transcriptionKeyterms: '',
 
-  // Ultra Mode / Stealth — defaults match reference app (invisible on screen share)
+  // Ultra Mode / Stealth â€” defaults match reference app (invisible on screen share)
   ultraModeEnabled: true,
   undetectableMode: true,
   clickThroughEnabled: true,
@@ -97,11 +103,88 @@ const DEFAULT_SETTINGS: Settings = {
 
   // Auto-trigger AI on final transcript
   autoTriggerAI: false,
+
+  // Enhanced Features (Phase 1)
+  selectedAnswerStyleProfile: 'professional',
+  answerVerbosity: 'balanced' as const,
+  answerStyleProfiles: [],
+  interviewMonitorId: '',
+  codingMonitorId: '',
+  localSTTEnabled: false,
+  localLLMEnabled: false,
+  llamaModelPath: '',
+  sessionRecordingEnabled: false,
+  win10FallbackCloaking: true,
+  panicHotkeyEnabled: true,
 };
 
 export class SettingsManager {
   private store: Store<Settings>;
   private settings: Settings;
+
+  /** Secret fields encrypted at rest with the OS keychain (DPAPI on Windows). */
+  private static readonly SECRET_FIELDS = [
+    'nvidiaApiKey',
+    'openaiApiKey',
+    'anthropicApiKey',
+    'googleApiKey',
+    'customApiKey',
+    'transcriptionApiKey',
+  ];
+  private static readonly ENC_PREFIX = 'enc:v1:';
+
+  private encryptSecret(value: string): string {
+    if (!value || value.startsWith(SettingsManager.ENC_PREFIX)) return value;
+    try {
+      if (!safeStorage.isEncryptionAvailable()) return value;
+      return SettingsManager.ENC_PREFIX + safeStorage.encryptString(value).toString('base64');
+    } catch {
+      return value;
+    }
+  }
+
+  private decryptSecret(value: string): string {
+    if (!value || !value.startsWith(SettingsManager.ENC_PREFIX)) return value;
+    try {
+      return safeStorage.decryptString(Buffer.from(value.slice(SettingsManager.ENC_PREFIX.length), 'base64'));
+    } catch {
+      // Keychain changed / another machine â€” keep the value rather than losing it.
+      return value;
+    }
+  }
+
+  private mapSecrets(settings: Settings, fn: (value: string) => string): Settings {
+    const clone: Settings = JSON.parse(JSON.stringify(settings));
+    const record = clone as unknown as Record<string, unknown>;
+    for (const field of SettingsManager.SECRET_FIELDS) {
+      if (typeof record[field] === 'string') record[field] = fn(record[field] as string);
+    }
+    clone.customModels = (clone.customModels ?? []).map((model) => ({
+      ...model,
+      apiKey: model.apiKey ? fn(model.apiKey) : model.apiKey,
+    }));
+    clone.transcriptionProfiles = (clone.transcriptionProfiles ?? []).map((profile) => ({
+      ...profile,
+      apiKey: profile.apiKey ? fn(profile.apiKey) : profile.apiKey,
+    }));
+    return clone;
+  }
+
+  /** Write the current (plaintext, in-memory) settings to disk encrypted. */
+  private persist(): void {
+    // `conf` replaces the whole document when `store` is assigned, which would
+    // drop `settingsVersion`. Preserve it, otherwise migrations re-run forever
+    // (and would reset a deliberately chosen `large-v3` model back to `base`).
+    const version = (this.store as unknown as { get: (key: string) => unknown }).get('settingsVersion');
+    this.store.store = this.mapSecrets(this.settings, (value) => this.encryptSecret(value));
+    if (version !== undefined) {
+      (this.store as unknown as { set: (key: string, value: unknown) => void }).set('settingsVersion', version);
+    }
+  }
+
+  private unprotect(raw: Settings): Settings {
+    return this.mapSecrets(raw, (value) => this.decryptSecret(value));
+  }
 
   constructor() {
     this.store = new Store<Settings>({
@@ -112,7 +195,7 @@ export class SettingsManager {
       },
     });
 
-    this.settings = this.store.store;
+    this.settings = this.unprotect(this.store.store);
 
     // One-time migration: `large-v3` (3 GB) used to be the default. Move it to
     // the bundled `base` model once, so a deliberate choice afterwards sticks.
@@ -124,7 +207,7 @@ export class SettingsManager {
         console.log('[Settings] migrated whisperModel large-v3 -> base');
       }
       storeAny.set('settingsVersion', 2);
-      this.settings = this.store.store;
+      this.settings = this.unprotect(this.store.store);
     }
 
     // One-time migration (v3): users who configured the transcription API via
@@ -144,7 +227,7 @@ export class SettingsManager {
         console.log('[Settings] seeded saved transcription profile from flat API fields:', model);
       }
       storeAny.set('settingsVersion', 3);
-      this.settings = this.store.store;
+      this.settings = this.unprotect(this.store.store);
     }
   }
 
@@ -161,12 +244,12 @@ export class SettingsManager {
   }
 
   load(): void {
-    this.settings = this.store.store;
+    this.settings = this.unprotect(this.store.store);
   }
 
   save(): void {
     // electron-store auto-saves, but we can force it
-    this.store.store = this.settings;
+    this.persist();
   }
 
   getSettings(): Settings {
@@ -175,7 +258,7 @@ export class SettingsManager {
 
   updateSettings(partial: Partial<Settings>): void {
     this.settings = { ...this.settings, ...partial };
-    this.store.store = this.settings;
+    this.persist();
   }
 
   // Custom model management
@@ -186,12 +269,12 @@ export class SettingsManager {
     } else {
       this.settings.customModels.push(model);
     }
-    this.store.store = this.settings;
+    this.persist();
   }
 
   removeCustomModel(modelId: string): void {
     this.settings.customModels = this.settings.customModels.filter(m => m.id !== modelId);
-    this.store.store = this.settings;
+    this.persist();
   }
 
   getCustomModels(): AIModel[] {
@@ -211,7 +294,7 @@ export class SettingsManager {
     const settingKey = keyMap[provider];
     if (settingKey) {
       (this.settings as unknown as Record<string, string>)[settingKey] = key;
-      this.store.store = this.settings;
+      this.persist();
     }
   }
 
@@ -231,7 +314,7 @@ export class SettingsManager {
   // Reset to defaults
   reset(): void {
     this.settings = { ...DEFAULT_SETTINGS };
-    this.store.store = this.settings;
+    this.persist();
   }
 
   // Export/Import settings
@@ -264,7 +347,7 @@ export class SettingsManager {
       });
 
       this.settings = { ...DEFAULT_SETTINGS, ...imported };
-      this.store.store = this.settings;
+      this.persist();
       return true;
     } catch (error) {
       console.error('Failed to import settings:', error);

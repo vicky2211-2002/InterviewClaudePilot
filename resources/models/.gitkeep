@@ -1,0 +1,5 @@
+# This directory contains ONNX models for speaker diarization
+# Download with: npm run download-models
+# Models:
+# - pyannote-segmentation.onnx (speaker segmentation)
+# - pyannote-embedding.onnx (speaker embeddings)

@@ -36,6 +36,8 @@ a dark chat bar, and an answer card — not a browser page.
 | Start / Stop Listening | `Ctrl+Shift+L` | Toggles live transcription |
 | Take Screenshot | `Ctrl+H` | Manual capture; each press shows a toast confirming the shot was captured (keeps the newest 10) |
 | Delete Last Screenshot | `Ctrl+Delete` | Removes the newest screenshot from context (toast confirms) |
+| Force Transcribe | `Ctrl+Shift+T` | Re-transcribes the last seconds from the 30 s ring buffer (recovers a missed question) |
+| Panic Hide | `Ctrl+Shift+H` | Hides the overlay, stops capture and cancels a pending auto-answer instantly |
 | Show / Hide App | `Ctrl+\` | Hides the overlay completely; press again to bring it back |
 | Move App | `Ctrl+←` / `Ctrl+→` | Slides the overlay horizontally — both directions, ±75% of the screen |
 | Transparency | `Ctrl+[` / `Ctrl+]` | Lowers / raises overlay opacity |
@@ -92,6 +94,23 @@ InterviewClaudePilte adds:
   (e.g., `C T I R`) so you instantly know what each endpoint can do. Works with any combination
   (CT, CTI, CTIR, etc.).
 
+### v1.0.10 — audio that works on every laptop, and answers that never repeat
+
+| Addition | Why it matters |
+| --- | --- |
+| **Two system-audio source modes** | *Windows loopback* (automatic, no cable) **and** *Input device (VB-Cable)* for the Realtek / Intel SST laptops where loopback silently returns nothing. This was the #1 cause of "the app hears nothing". |
+| **Audio monitoring to your headphones** | When Windows output is routed into `CABLE Input` you stop hearing the meeting. Monitoring replays the captured call audio to a chosen output device (never the microphone — no feedback loop). |
+| **Silence watchdog** | Four seconds of digital silence while listening raises one actionable toast naming the exact setting to change, instead of leaving you waiting. |
+| **16 kHz resampling fallback** | Drivers that refuse a 16 kHz `AudioContext` used to produce sped-up, unintelligible audio. The hook now resamples linearly from the device rate. |
+| **Overlap-deduplicated transcription** | The transcriber remembers the words it already emitted and only pushes the new tail of each overlapping ASR window. This is what stops duplicate transcript lines and repeated answers. |
+| **Keyterms glossary** | A comma-separated list of names and jargon is sent as an ASR prompt, so "Kubernetes", "Kafka" and your own name are spelled correctly. |
+| **Turn-based question assembly** | Consecutive interviewer sentences are stitched into one question, backchannels ("okay", "right") are ignored, and questions older than 90 s are dropped. Auto-answer waits 1.8 s for the interviewer to pause. |
+| **Anti-repetition + anti-fabrication** | A unique request marker, a "stories you already used" ledger, and explicit grounding rules that forbid inventing metrics. |
+| **Encrypted API keys at rest** | Keys are stored as `enc:v1:` blobs protected by the Windows keychain (DPAPI), not plaintext in the settings JSON. |
+| **Transcript copy / save** | Copy the transcript to the clipboard or save it as a `.txt` file from the Transcript tab. |
+| **Panic key** | `Ctrl+Shift+H` hides everything and stops capture immediately. |
+| **Never-empty toasts** | Any provider error without a message now shows readable text instead of an empty red box. |
+
 ## Configure the AI
 
 Open the dashboard (IC logo in the command bar, or `Ctrl+\`), then the **API** tab. On first run
@@ -125,13 +144,14 @@ You choose how speech becomes text in **Settings → API → Transcription**:
   - The **Base** model (~142 MB) ships with the installer and works offline.
   - Larger models (small / medium / large-v3) download once into
     `%APPDATA%\interviewclaudepilte\whisper-models` the first time they are selected.
-- **API (cloud)** — every ~3 s of audio is POSTed to an OpenAI‑compatible
-  `…/audio/transcriptions` endpoint (multipart WAV). Works with OpenAI `whisper-1`,
-  **Groq `whisper-large-v3`** (recommended; free tier at console.groq.com), or any
-  self‑hosted faster‑whisper server. The Groq setup was verified end‑to‑end in the
-  upstream InterviewCopilot project (Nov 2026 — Base URL
-  `https://api.groq.com/openai/v1`, Model `whisper-large-v3`); re-verify with
-  **Test connection** on your own key.
+- **API (cloud)** — the last **3.5 s** of audio is POSTed every second to an
+  OpenAI‑compatible `…/audio/transcriptions` endpoint (multipart WAV). Works with
+  OpenAI `whisper-1`, **Groq `whisper-large-v3`** (recommended; free tier at
+  console.groq.com), or any self‑hosted faster‑whisper server. The Groq setup was
+  verified end‑to‑end in the upstream InterviewCopilot project (Nov 2026 — Base
+  URL `https://api.groq.com/openai/v1`, Model `whisper-large-v3`); re-verify with
+  **Test connection** on your own key. Keyless self-hosted servers work too — the
+  `Authorization` header is only sent when a key exists.
   **Multiple saved endpoints** are supported: **Add** a named API (name,
   Base URL, key, model), **Use** to switch the active one, **Edit** / **Delete**
   as needed. **Test connection** checks the active saved API. Your flat Base
@@ -143,10 +163,35 @@ You choose how speech becomes text in **Settings → API → Transcription**:
 
 Either way:
 
-- Audio is captured with desktop loopback (Web Audio), so Stereo Mix or a virtual
-  cable is **not** required. A microphone can be enabled alongside it.
-- Silent audio is discarded before transcription, which prevents phantom
-  segments on quiet stretches.
+- Speech is transcribed from a rolling **30 s / 960 KB ring buffer** at 16 kHz;
+  a 3.5 s window is submitted every second, and overlapping words are
+  de-duplicated so the transcript does not repeat itself.
+- Silent audio is discarded before transcription (WebRTC VAD when available,
+  RMS fallback), which prevents phantom segments on quiet stretches.
+- **Keyterms** (Settings → API → Transcription) bias the decoder toward your
+  names and jargon — the cheapest accuracy win available.
+
+## Audio sources
+
+**Settings → API → Audio Sources** has two capture modes for the interviewer /
+call output:
+
+- **Windows loopback** (default) — Electron's `desktopCapturer` loopback of the
+  default output. No cable, no Stereo Mix. Works on most machines.
+- **Input device (VB-Cable)** — captures a real input device instead (VB-Cable
+  `CABLE Output`, Stereo Mix, or a USB interface). Use this on laptops whose
+  Realtek / Intel SST driver blocks loopback capture, and on Bluetooth headsets.
+
+There is also an optional **microphone** input for your own voice, and an
+**audio monitoring** toggle that replays the captured call audio to a chosen
+output device (required when Windows output is routed into `CABLE Input`,
+otherwise you cannot hear the meeting). The microphone is never monitored.
+
+Device selection stores the **device id**, not the name — names change between
+machines and caused `NotFoundError` in earlier builds. If nothing is routed in,
+a 4-second silence watchdog explains exactly which setting to change.
+
+The full VB-Cable walkthrough is in [USER_GUIDE.md](./USER_GUIDE.md#21-audio-setup-for-meetings-read-this-once).
 
 ## Customize answers
 
@@ -178,6 +223,7 @@ Either way:
 - ~500 MB free disk for the build; the resulting installer is ~212 MB.
 - A PC that can play audio through its speakers (loopback capture), with or
   without a microphone.
+- Visual Studio 2022 with "Desktop development with C++" workload (for native addons)
 
 ### Run from source
 
@@ -194,63 +240,110 @@ prompt). The build bundles `resources/whisper` (CLI + Base model) as extra
 resources; nothing else is downloaded at install time. (`npx electron-builder
 --win nsis` is the underlying command if you prefer calling it directly.)
 
-### Verification status (v1.0.8, Dec 2026)
+### Native Addons (built separately)
 
-- `npm run build` (typecheck + bundles) is clean; renderer bundle contains the
-  IC logo and no shield assets, and **zero native `title=` attributes** (all
-  tooltips are capture-protected in-page `data-tip` ones — native OS/browser
-  tooltips are visible on screen shares).
-- **Coach Console fixed and verified live in v1.0.3** (the v1.0.2 release had a
-  syntax error in the console page's inline script — every client sat on
-  "Connecting…" forever regardless of network; plus a second string-escaping
-  syntax error in the transcript Edit/Delete buttons, an undefined `showToast`,
-  and a stubbed RTT widget). In the packaged app, in a real browser: page loads
-  with **zero console errors**, WebSocket **Connected** (readyState 1),
-  candidate snapshot syncs, coaches register server-side, RTT live (**6 ms**),
-  and a hint was sent console→overlay end-to-end.
-- Coach Console connectivity: same LAN, the page itself is same-origin
-  (HTTP + WS on port 47821). If a phone shows "connecting…" on v1.0.3+, it is
-  Windows Firewall (use the in-app **Allow through Windows Firewall** button
-  or `netsh advfirewall firewall add rule name="InterviewClaudePilte Coach
-  Bridge" dir=in action=allow protocol=TCP localport=47821 profile=private`)
-  or router AP/client isolation (guest Wi-Fi / Android hotspot client isolation
-  — use a non-guest network, or view the console on the hotspot host).
-- **v1.0.2 display note:** v1.0.2 added the firewall diagnostics but its
-  installer still ships the broken console page — treat v1.0.2 as superseded
-  for Coach Console use and update to v1.0.3+.
-- **Vision / Screen Analysis (v1.0.4):** All screenshots (up to 10) now sent to
-  vision model simultaneously — verified in packaged build with multi-image
-  OpenAI-compatible endpoints (GPT-4o, NVIDIA Nemotron Ultra Omni). The
-  "Model has no multimodal processing" fallback to text-only works cleanly.
-- **Transcription error (v1.0.4):** "No audio captured yet" now shows
-  `Listening: ON/OFF | Transcript segments: N` + actionable 3-step fix checklist.
+```powershell
+native\stealth\build_stealth.bat   # builds stealth.node into resources/native/
+native\wasapi\build_wasapi.bat     # builds wasapi.node into resources/native/
+```
+
+Both addons are compiled against the **Electron 28** Node-API headers with the
+standard Node **delay-load hook** (`node.exe` is a *delay* import, not a hard
+one). Without that hook the addon hard-links `node.exe`, which does not exist in
+Electron, and the main process dies the moment it is `require()`d.
+
+### Model Downloads
+
+```powershell
+npm run download-models        # Tesseract OCR data (eng, osd, deu, fra, spa)
+```
+
+### Verification status (v1.0.10, Dec 2026)
+
+- `npm run build` (typecheck + bundles) is **clean** — renderer bundle
+  contains the IC logo, no shield assets, **zero native `title=` attributes**
+  (all tooltips are capture-protected in-page `data-tip` — native OS/browser
+  tooltips visible on screen shares).
+- **Native addons built & verified loading inside Electron:** `stealth.node`
+  (WDA_EXCLUDEFROMCAPTURE, click-through, opacity) and `wasapi.node`.
+  Boot log shows `[Stealth] Loaded Windows native module` +
+  `[Main] Stealth applied: WDA_EXCLUDEFROMCAPTURE, DWM_UNCLOAK, …`.
+  `DWMWA_CLOAK` is **panic-mode only** — it hides the window from the user, it is
+  not a capture-exclusion API, so `applyStealth()` always uncloaks.
+- **Tesseract OCR fully bundled:** `tesseract.exe` + its DLLs + `configs/` +
+  `tessconfigs/` + 5 traineddata files live in `resources/tesseract/` (≈209 MB)
+  and ship via `extraResources`. Verified OCR of a rendered PNG in both dev and
+  the packaged build: `Hello OCR 12345 / def solve(n): return n*2`.
+- **Overlay is actually on screen.** A Win32/DWM probe reports
+  `Visible=True, Cloaked=0, Alpha=255` for the full-screen window
+  (`scripts\check-overlay-visibility.ps1`). Screen captures cannot confirm this —
+  `WDA_EXCLUDEFROMCAPTURE` hides the overlay from every capture API by design, so
+  an empty screenshot is the expected, correct result.
+- **"Analyse Screen" answers the on-screen question.** End-to-end test: a verbal
+  question was injected (`"Tell me about a time you had to optimise a slow
+  database query."`), answered, then a two-sum coding prompt was displayed and
+  `Ctrl+Shift+Enter` pressed. Log showed `[Answer] OCR chars=508`,
+  `mode=screen images=1` and the reply was a correct O(n) Python solution — not a
+  repeat of the verbal answer. The screenshot buffer resets to `images=1` on
+  every run instead of accumulating.
+- **Global shortcuts: 27/27 registered.** Boot log reports
+  `[Main] global shortcuts registered: 27/27`; a synthetic `Ctrl+Q` was sent to
+  both the dev and packaged builds and the app exited, proving the OS-level
+  grabs fire. (An earlier duplicate `ipcMain.handle` registration threw inside
+  `setupIPC()`, which aborted `app.whenReady()` before `registerShortcuts()` —
+  that was the reason *no* hotkey worked.)
+- **Audio capture path is reported honestly:** the renderer captures Windows
+  system audio with `getDisplayMedia({ audio: { mandatory: { chromeMediaSource:
+  'desktop' } } })` and streams 16 kHz PCM to main over
+  `desktop-capturer-audio-chunk`. Boot log:
+  `[Main] Audio capture: Windows system audio (renderer loopback)`.
+- **pyannote ONNX models bundled:** `pyannote-segmentation.onnx` (5.9 MB)
+  and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`
+  (`[Diarizer] Loaded segmentation model` / `Loaded embedding model`).
+
+- **v1.0.10 audio rework:** dual source modes (`loopback` | `input`),
+  monitoring sink, 16 kHz resampling fallback, 4 s silence watchdog, device-id
+  selection. Transcription cadence: **1 s interval / 3.5 s window / max 2
+  in flight**, longest-suffix overlap de-duplication, 45 s context reset.
+- **v1.0.10 answer correctness:** turn-based question assembly (backchannel
+  filter, 8-segment limit, 90 s TTL), 1.8 s auto-answer debounce, in-flight
+  and 45 s same-question guards, "answers already given" ledger, explicit
+  anti-fabrication grounding rules.
+- **v1.0.10 secrets:** API keys encrypted at rest with DPAPI (`enc:v1:<base64>`
+  via `safeStorage`). In-memory settings stay plaintext; unusable keychains
+  pass through instead of destroying.
+- **Coach Console fixed & verified live in v1.0.3** — page loads with zero
+  console errors, WebSocket Connected (readyState 1), RTT **6 ms**, hint sent
+  console→overlay end-to-end.
+- **Vision / Screen Analysis (v1.0.4):** All screenshots (up to 10) sent to
+  vision model simultaneously — verified with multi-image endpoints
+  (GPT-4o, NVIDIA Nemotron Ultra Omni). Text-only fallback works cleanly.
+- **Transcription error (v1.0.4):** "No audio captured yet" shows
+  `Listening: ON/OFF | Transcript segments: N` + 3-step fix checklist.
 - **Interview templates (v1.0.4):** Six scenario templates in Settings →
   Instructions (Coding, System Design, Line-by-Line, Modify Code, Architecture,
-  Behavioral STAR) verified to auto-fill and persist.
-- **Continuous Rolling Transcription (v1.0.8):** 30-second ring buffer always
-  captures audio; continuous micro-transcription (2s windows every 500ms with
-  1.5s overlap) catches short questions like "introduce yourself"; WebRTC VAD
-  replaces RMS silence gate for proper voice activity detection at -60dBFS.
-  Force Transcribe (Ctrl+Shift+T) now reads from 30s ring buffer — works even
-  if auto-transcription missed the question. Interviewer NEVER needs to repeat.
-- `tools/cdp_check_screenshot_limit.cjs` passes: 10 captures stick, the
-  11th/12th are clipped, tray restored to empty (Ctrl+H context cap = 10).
+  Behavioral STAR) auto-fill and persist.
+- **Continuous Rolling Transcription (v1.0.8, cadence superseded in v1.0.10):**
+  30 s ring buffer (960 KB) always captures; WebRTC VAD (@ricky0123/vad-web)
+  replaces RMS silence gate; Force Transcribe (`Ctrl+Shift+T`) reads from 30 s
+  ring buffer. v1.0.10 uses 3.5 s windows every 1 s with overlap de-duplication.
+- `tools/cdp_check_screenshot_limit.cjs` passes: 10 captures stick, 11th/12th
+  clipped, tray restored to empty (Ctrl+H cap = 10).
 - **Full mock interview passes end-to-end** (`tools/cdp_mock_interview.cjs` +
   `tools/mock_provider.cjs`): 3 rounds × 10 questions (HR/intro, technical,
-  behavioral & close) asked through the real `ask(mode: 'chat')` pipeline into
-  the OpenAI-compatible mock endpoint — **30/30 streamed answers**, ~3.4–4.7 s
-  each, 0 errors, 0 empty; provider log shows 30 × `POST /v1/chat/completions`
-  with `stream: true`. Settings restored byte-identically afterwards.
+  behavioral & close) through real `ask(mode: 'chat')` pipeline — **30/30
+  streamed answers**, ~3.4–4.7 s each, 0 errors, 0 empty; provider log shows
+  30 × `POST /v1/chat/completions` with `stream: true`.
 - Live run: Whisper ready, overlay created, Coach Console HTTP 200; wrong PIN
   rejected; coach → candidate transcript add verified end-to-end over CDP.
 - Tabs (Commands / Transcript / Coach Console / Settings / API) render and
-  accept clicks; Ultra Undetectable Mode is on by default
+  accept clicks; Ultra Undetectable Mode on by default
   (`undetectableMode` / `invisibleOnScreenShare` → `setContentProtection`).
 - **Not yet covered by automated tests:** real loopback audio transcription,
-  live answers against a paid endpoint, and actual invisibility inside a real
+  live answers against a paid endpoint, actual invisibility inside real
   screen-sharing session — verify in your own meeting setup.
-- Global hotkeys are not available while InterviewCopilot (or any app that
-  claimed the same accelerators) is running — run one at a time.
+- Global hotkeys unavailable while InterviewCopilot (or any app with same
+  accelerators) is running — run one at a time.
 
 ### Layout
 

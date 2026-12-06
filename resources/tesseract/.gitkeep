@@ -1,0 +1,5 @@
+# This directory contains Tesseract OCR trained data
+# Download with: npm run download-models
+# Files:
+# - eng.traineddata (English)
+# - osd.traineddata (Orientation and script detection)

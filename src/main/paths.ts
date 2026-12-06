@@ -47,3 +47,8 @@ export function iconFile(): string {
 export function trayIconFile(): string {
   return path.join(resourcesRoot(), 'tray-icon.png');
 }
+
+/** Directory containing native Node.js addons (extraResources: "native") */
+export function nativeAddonsDir(): string {
+  return path.join(resourcesRoot(), 'native');
+}

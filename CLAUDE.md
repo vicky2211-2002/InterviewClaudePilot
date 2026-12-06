@@ -33,10 +33,48 @@ renderer listener was a no-op; `Analyse Screen` still reads the array via
 Ported into InterviewClaudePilte for v1.0.1 (same tool in `tools/`, same cap) —
 re-verified in this repo (12 captures, 10 stick, tray restored).
 
-**InterviewClaudePilte v1.0.8 status (Dec 2026, supersedes 1.0.7):** Continuous rolling transcription + WebRTC VAD — fixes meeting-mode transcription permanently.
+**InterviewClaudePilte v1.0.10 status (Dec 2026, supersedes 1.0.9):** Audio correctness, question assembly, secret storage, **native addons & pyannote models complete**. **Critical bug fixes verified in packaged build:**
+
+- **Dual audio source modes:** `audioSourceMode: 'loopback' | 'input'`. Loopback = Electron `desktopCapturer`; input = a routed device (VB-Cable `CABLE Output`, Stereo Mix, USB). Realtek / Intel SST laptops return silence on loopback — this is the fix.
+- **Monitoring:** `monitorAudioEnabled` + `monitorOutputDeviceId` replay the captured system stream through a hidden `<audio>` element with `setSinkId`. Never monitor the microphone (feedback). Required when Windows output is on `CABLE Input`.
+- **16 kHz resampling fallback:** if the driver refuses `AudioContext({sampleRate:16000})`, the hook captures at the device rate and linearly resamples. Without it audio plays ~3× too fast and transcribes as garbage.
+- **Silence watchdog:** 4 s of RMS < 0.0009 while listening fires one `VB_CABLE_HINT` toast instead of silently "listening".
+- **Device ids, not names:** `AudioDevice.deviceId` is what `getUserMedia({deviceId:{exact}})` needs; the old name-based picker threw `NotFoundError`.
+- **Transcription cadence:** 1 s interval, 3.5 s window, max **2** concurrent. `emitTranscript()` compares the committed word tail against the new window's prefix and emits only the remainder (45 s context reset). Manual Force Transcribe also seeds the committed words.
+- **Keyterms:** `transcriptionKeyterms` → `--prompt` (whisper.cpp) / `prompt` (API). Keyless self-hosted transcription servers are supported (Bearer only when a key exists).
+- **Question assembly:** `assembleQuestion()` walks back through consecutive interviewer segments, drops backchannels, caps at 8 segments, stops at `?`, and rejects anything older than 90 s. Auto-answer is debounced 1.8 s, guarded by in-flight + 45 s same-question checks, and indexed by `lastAnsweredTranscriptIndex`.
+- **Anti-repetition:** `[REQ:id|ts|Q#n]` marker plus a `recentAnswerTexts` ledger of the last 3 answers, injected with "do not reuse these examples / metrics / openings".
+- **Anti-fabrication:** explicit grounding rules — no invented numbers, percentages, years, team sizes or company names.
+- **Secret encryption:** `safeStorage` (DPAPI) → `enc:v1:<base64>` for provider keys, `customModels[].apiKey` and `transcriptionProfiles[].apiKey`. `persist()` encrypts, `unprotect()` decrypts; in-memory settings stay plaintext.
+- **New UI/commands:** `answer-start` (creates an overlay card for auto-/coach-originated answers), `panic` (`Ctrl+Shift+H` — hide + stop capture), `exportTranscript` IPC (Copy / Save .txt in the Transcript tab), and a never-empty toast fallback.
+- **Native addons built & verified in Electron:** `stealth.node` (WDA_EXCLUDEFROMCAPTURE, click-through, opacity — `DWMWA_CLOAK` is panic-mode only, never applied during normal operation; `DWM_UNCLOAK` applied on every `applyStealth()`) and `wasapi.node` — both in `resources/native/`, compiled against Electron 28 headers with the Node delay-load hook so `require()` works inside Electron (`[Main] Native stealth modules: loaded`).
+- **Tesseract OCR bundled & verified:** `tesseract.exe` + DLLs + `configs/`/`tessconfigs/` + 5 traineddata in `resources/tesseract/`; boot log `[Main] Screen reader: Tesseract OCR ready`.
+- **Global shortcuts:** 27/27 registered at boot (`[Main] global shortcuts registered: 27/27`).
+- **pyannote ONNX models bundled:** `pyannote-segmentation.onnx` (5.9 MB) and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`.
+
+**v1.0.10 Critical Bug Fixes (verified end-to-end in packaged build):**
+
+1. **"Analyse Screen repeats last verbal answer" FIXED** — After 1–3 verbal questions, pressing `Ctrl+Shift+Enter` on a coding question now produces a DIFFERENT answer (the on-screen problem, not the prior verbal answer).
+   - Screen mode prompt rewritten: "The attached screenshot is the ONLY source of truth"
+   - OCR mandatory: newest screenshot → `screenReader.ocrImage()` → text injected verbatim (≤6000 chars)
+   - Transcript demoted: labelled `BACKGROUND ONLY — spoken transcript, do NOT answer these`
+   - Buffer consumed: after success, `screenshots = []` → `[Answer] mode=screen images=1` stays 1
+   - Logs: `[Answer] OCR chars=508`, `[Answer] mode=screen model=… images=1`
+
+2. **Empty answer cards FIXED** — Reasoning models (Nemotron 3 Ultra/Super, DeepSeek-R1) stream thinking in `delta.reasoning_content`; if `content` empty, UI showed blank card.
+   - Provider now reads `reasoning_content`; if `content` empty but `reasoning` exists → surfaces reasoning as answer
+   - Hard guard in `handleAsk`: retry once with "IMPORTANT: your previous reply was empty"
+   - `finalizeAnswer` treats empty text as error → error card (not blank streaming card)
+   - Verified: real provider returns 852 chars instead of 0
+
+3. **27/27 shortcuts register** — Duplicate IPC handlers (`set-screen-target-monitor`, `set-screen-target-app`, `start-session-recording`, `stop-session-recording`, `trigger-panic`) removed; no throw aborts `app.whenReady()`.
+
+4. **Stealth invisibility FIXED** — `DWM_CLOAK` is panic-mode only (hides from USER). Normal operation uses `DWM_UNCLOAK` + `WDA_EXCLUDEFROMCAPTURE`. Win32/DWM probe: `Visible=True, Cloaked=0, Alpha=255`.
+
+**InterviewClaudePilte v1.0.8 status (Dec 2026):** Continuous rolling transcription + WebRTC VAD.
 
 - **Ring Buffer:** 30-second rolling buffer (960KB at 16kHz) ALWAYS retains audio — never drops
-- **Continuous Micro-Transcription:** 2s windows every 500ms with 1.5s overlap (max 3 concurrent) — catches short questions like "introduce yourself" that 1500ms buffer missed
+- **Continuous Micro-Transcription:** v1.0.8 used 2s windows every 500ms with 1.5s overlap (max 3 concurrent). **v1.0.10 changed this to 3.5s windows every 1s, max 2 concurrent, with overlap de-duplication.**
 - **Force Transcribe (Ctrl+Shift+T):** Reads from 30s ring buffer at ANY timestamp — works even if auto-transcription missed the question. Interviewer NEVER needs to repeat.
 - **WebRTC VAD:** Replaced RMS silence gate with @ricky0123/vad-web (WebRTC VAD) — proper voice activity detection at -60dBFS, works with quiet meeting audio
 - **Legacy Compat:** Original buffer-based transcription still runs in parallel
@@ -142,7 +180,8 @@ grounded in the transcript. v1.2.4: Ctrl+H now confirms each capture with a toas
 
 A Windows desktop interview assistant (Electron overlay):
 
-1. Captures system audio loopback (+ optional mic) in the renderer.
+1. Captures the interviewer's audio — Electron loopback **or** a routed input
+   device (VB-Cable / Stereo Mix) — plus an optional mic, all in the renderer.
 2. Transcribes with a **selectable provider** — offline whisper.cpp
    (`whisper-cli.exe`, bundled Base model) or an OpenAI-compatible
    speech-to-text API (OpenAI `whisper-1`, Groq `whisper-large-v3`,
@@ -199,17 +238,17 @@ node tools/cdp_mock_interview.cjs 9228           # full 3-round × 10-question m
 | --- | --- |
 | `src/main/main.ts` | Window creation, IPC handlers, global shortcuts, tray, screenshots, `handleAsk` orchestration, 120 s watchdog |
 | `src/main/ai/AIProviderManager.ts` | Provider registry, `resolveProvider`, streaming + vision, custom endpoints |
-| `src/main/whisper/WhisperTranscriber.ts` | 3 s buffering, silence gate, filler/hallucination filter, WAV writing, `whisper-cli` spawn, lazy model download, or POSTs WAV to an OpenAI-compatible `/audio/transcriptions` endpoint when `transcriptionProvider: 'api'` (IPC: `test-transcription` → `testApiConnection()`) |
-| `src/main/settings/SettingsManager.ts` | electron-store defaults + `settingsVersion` migrations |
+| `src/main/whisper/WhisperTranscriber.ts` | 30 s ring buffer, 1 s / 3.5 s micro windows (max 2 in flight), overlap de-duplication, VAD + hallucination filter, keyterms prompt, WAV writing, `whisper-cli` spawn, lazy model download, or POSTs WAV to an OpenAI-compatible `/audio/transcriptions` endpoint when `transcriptionProvider: 'api'` (IPC: `test-transcription` → `testApiConnection()`) |
+| `src/main/settings/SettingsManager.ts` | electron-store defaults + `settingsVersion` migrations + `safeStorage` secret encryption (`enc:v1:` / `persist()` / `unprotect()`) |
 | `src/main/context/ContextManager.ts` | Resume/JD parsing (pdf-parse v1, mammoth, txt) |
 | `src/main/stealth/StealthManager.ts` | Win32 helpers (capture exclusion, toolwindow) — only capture exclusion is wired |
 | `src/main/paths.ts` | Packaged-aware resource paths (`app.isPackaged` → `process.resourcesPath`) |
 | `src/preload/preload.ts` | `contextBridge` → `window.electronAPI` |
-| `src/preload/types.ts` | **byte-identical duplicate** of `src/shared/types.ts` |
+| `src/preload/types.ts` | **re-exports** `src/shared/types.ts` (no duplicate copy) |
 | `src/shared/types.ts` | IPC contract + `Settings` (single source of truth) |
-| `src/renderer/src/App.tsx` | Overlay state machine, click-through hit-testing, UI command dispatch |
-| `src/renderer/src/components/*` | `CommandBar`, `Dashboard`, `CommandsTab`, `SettingsTab`, `ApiTab`, `ChatPanel`, `AnswerView`, `Keycap` |
-| `src/renderer/src/hooks/useAudioCapture.ts` | Loopback/mic → 16 kHz PCM s16le → IPC |
+| `src/renderer/src/App.tsx` | Overlay state machine, click-through hit-testing, UI command dispatch (`answer-start`, `panic`) |
+| `src/renderer/src/components/*` | `CommandBar`, `Dashboard`, `CommandsTab`, `SettingsTab`, `ApiTab`, `TranscriptTab`, `CoachTab`, `ChatPanel`, `AnswerView`, `Keycap` |
+| `src/renderer/src/hooks/useAudioCapture.ts` | Loopback or routed-input + mic → resample 16 kHz → PCM s16le → IPC; monitoring sink; silence watchdog |
 | `resources/whisper/` | `whisper-cli.exe` + DLLs + `models/ggml-base.bin` (141 MB) |
 | `tools/` | Verification scripts (see above) |
 
@@ -220,16 +259,18 @@ for audio; loopback happens in the renderer.
 
 ## Invariants — breaking these breaks the app
 
-1. `src/shared/types.ts` and `src/preload/types.ts` stay **identical**. They are
-   bundled separately; drift produces silent IPC mismatches.
+1. `src/shared/types.ts` is the **single source of truth**. `src/preload/types.ts`
+   only re-exports it. Never reintroduce a duplicate copy — drift produces silent
+   IPC mismatches.
 2. Every interactive container carries `data-ui`. Click-through is decided by
    `document.elementFromPoint(...).closest('[data-ui]')`; without the attribute a
    panel is invisible to the mouse.
 3. `html`, `body`, `#root` stay transparent — the overlay must not tint the screen.
 4. IPC channel names match on both sides (`ask`, `audio-chunk`, `ai-response-chunk`,
-   `ai-response-end`, `ai-response-error`, `ai-transcript`, `set-ignore-mouse`, …).
-5. Audio stays 16 kHz / mono / 2 bytes per sample. If that changes, update
-   `writeWav()` in `WhisperTranscriber.ts` too.
+   `ai-response-end`, `ai-response-error`, `ai-transcript`, `set-ignore-mouse`,
+   `export-transcript`, …).
+5. Audio stays 16 kHz / mono / 2 bytes per sample at the IPC boundary. Any new
+   capture path must resample before sending; `writeWav()` assumes it.
 6. `extraResources` must keep shipping only `ggml-base.bin` / `ggml-tiny.bin`.
    `ggml-large-v3.bin` is ~3 GB and must never enter the installer or git.
 7. `pdf-parse` stays on v1 and is imported as `pdf-parse/lib/pdf-parse.js`
@@ -240,6 +281,14 @@ for audio; loopback happens in the renderer.
 9. The overlay window is created only inside `app.whenReady()` (`screen` module).
 10. Do not lower the silence gate (`isSilent`, RMS < 0.004) to "get more
     transcript" — whisper then hallucinates `you` / `Thank you.` on noise.
+11. Never monitor the microphone through the speakers — feedback loop. Monitoring
+    is system-audio only.
+12. Secrets are encrypted only at persist time (`persist()`); `this.settings`
+    stays plaintext, and every read path must go through `unprotect()`.
+13. `answer-start` must be sent before streaming, so overlay cards exist for
+    auto-answer and coach-originated answers.
+14. Never put an API key in a toast, log, or bridge message —
+    `sanitizeProviderMessage` wraps provider errors.
 
 ---
 

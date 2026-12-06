@@ -1,0 +1,7 @@
+
+> interviewclaudepilte@1.0.10 start
+> electron .
+
+
+[AudioManager] Initializing audio capture...
+[AudioManager] Trying wasapi-loopback...
