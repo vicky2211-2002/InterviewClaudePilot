@@ -105,7 +105,7 @@ function RowItem({ row }: { row: Row }) {
 
 export function CommandsTab({ onAction }: { onAction: (action: 'answer' | 'screen' | 'chat' | 'reset') => void }) {
   return (
-    <div className="px-6 pb-6">
+    <div data-ui className="px-6 pb-6">
       <div className="mt-5 rounded-[10px] border border-emerald-300 bg-emerald-50/50 p-6">
         <h3 className="mb-4 text-[16px] font-semibold text-emerald-600">AI Response</h3>
         <div className="divide-y divide-emerald-200/60">

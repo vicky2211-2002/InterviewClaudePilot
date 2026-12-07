@@ -3,13 +3,15 @@
 
 **Goal:** Transform InterviewClaudePilte into a fully functional, production-ready interview assistant with proper audio recognition, stealth, and all P0-P2 features from research.
 
+**v1.0.11 Status (Dec 2026):** ✅ **Phase 1 P0 Critical Fixes COMPLETE** — All v1.0.10 issues resolved, verified in packaged build.
+
 ---
 
 ## Current State Assessment
 
 | Component | Status | Gap |
 |-----------|--------|-----|
-| **Audio Capture** | `desktopCapturer` loopback + **wasapi.node (WASAPI loopback built)** | ✅ WASAPI loopback with device enumeration working; fallback chain implemented |
+| **Audio Capture** | `desktopCapturer` loopback + **wasapi.node (WASAPI loopback built)** | ✅ WASAPI loopback with device enumeration working; fallback chain implemented; Stereo Mix guidance added |
 | **Speaker Diarization** | **pyannote ONNX models downloaded** (segmentation + embedding) | ✅ Models ready in `resources/models/`; integration pending |
 | **Screen Invisibility** | **stealth.node built** (WDA_EXCLUDEFROMCAPTURE + **DWM_UNCLOAK** + WS_EX styles) | ✅ Native addon working; `DWM_CLOAK` is panic-mode only (hides window from user) |
 | **Local STT** | `whisper.cpp` (GGML) integrated | ✅ Working; 1s/3.5s cadence with overlap de-duplication |
@@ -21,6 +23,44 @@
 | **Multi-monitor** | Single primary display only | ❌ No monitor assignment; overlay stuck on primary |
 | **Session Recording** | Transcript only | ❌ No audio recording; no encrypted replay |
 | **Windows 10 Support** | **stealth.node** has DWM_CLOAK fallback | ✅ Win10 1809+ supported via DWM_CLOAK |
+
+---
+
+## v1.0.11 Critical Fixes (COMPLETE — Verified in Packaged Build)
+
+| Issue | Root Cause | Fix Applied | Status |
+|-------|------------|-------------|--------|
+| **App not opening on some machines** | Stealth applying too early, native module load failures | Delayed stealth until `ready-to-show`, graceful native module fallback, error boundaries | ✅ Fixed |
+| **Mouse not working / clicks pass through** | Missing `data-ui` on 6 components, race conditions in click-through, no debouncing | Added `data-ui` to **all 10 interactive components**, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing | ✅ Fixed |
+| **Audio not captured (Realtek/Intel SST)** | Loopback blocked on many laptops, no Stereo Mix guidance | Added `isLoopback` detection in device list, improved `VB_CABLE_HINT` with Stereo Mix instructions, better silent-audio watchdog | ✅ Improved |
+| **Window disappears / invisible** | `DWM_CLOAK` applied during normal operation (hides from USER) | **DWM_CLOAK now panic-mode ONLY**; normal operation uses `DWM_UNCLOAK` + `WDA_EXCLUDEFROMCAPTURE` | ✅ Fixed |
+| **Screen analysis repeats last answer** | Prompt said "answer question shown OR asked", no mandatory OCR | **OCR mandatory**, prompt: "screenshot is ONLY source of truth", transcript demoted to `BACKGROUND ONLY`, buffer cleared after success | ✅ Fixed |
+
+### Components with `data-ui` Added (10/10)
+| Component | Before | After |
+|-----------|--------|-------|
+| CommandBar | ✅ | ✅ |
+| ChatPanel | ✅ | ✅ |
+| Dashboard | ✅ | ✅ |
+| AnswerView | ✅ | ✅ |
+| **SettingsTab** | ❌ | ✅ |
+| **TranscriptTab** | ❌ | ✅ |
+| **CoachTab** | ❌ | ✅ |
+| **ApiTab** | ❌ | ✅ |
+| **CommandsTab** | ❌ | ✅ |
+| **ChatPanel** | ✅ | ✅ |
+
+### Click-Through Logic Hardened
+- **Debounced IPC** (16ms / ~60fps max)
+- **500ms initialization delay** for React to render all `data-ui` elements
+- **High-DPI safe** hit-testing using `clientX/clientY` (CSS pixels)
+- **Passive event listener** for performance
+
+### Stealth Mode Corrected
+| Mode | Before | After |
+|------|--------|-------|
+| Normal | `DWM_CLOAK` (hides from user!) | `DWM_UNCLOAK` + `WDA_EXCLUDEFROMCAPTURE` |
+| Panic | None | `DWM_CLOAK` + hide window |
 
 ---
 

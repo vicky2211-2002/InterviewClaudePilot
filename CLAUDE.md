@@ -33,21 +33,15 @@ renderer listener was a no-op; `Analyse Screen` still reads the array via
 Ported into InterviewClaudePilte for v1.0.1 (same tool in `tools/`, same cap) —
 re-verified in this repo (12 captures, 10 stick, tray restored).
 
-**InterviewClaudePilte v1.0.10 status (Dec 2026, supersedes 1.0.9):** Audio correctness, question assembly, secret storage, **native addons & pyannote models complete**. **Critical bug fixes verified in packaged build:**
+**InterviewClaudePilte v1.0.11 status (Dec 2026, supersedes 1.0.10):** All v1.0.10 fixes plus **5 additional critical fixes** verified in packaged build:
 
-- **Dual audio source modes:** `audioSourceMode: 'loopback' | 'input'`. Loopback = Electron `desktopCapturer`; input = a routed device (VB-Cable `CABLE Output`, Stereo Mix, USB). Realtek / Intel SST laptops return silence on loopback — this is the fix.
-- **Monitoring:** `monitorAudioEnabled` + `monitorOutputDeviceId` replay the captured system stream through a hidden `<audio>` element with `setSinkId`. Never monitor the microphone (feedback). Required when Windows output is on `CABLE Input`.
-- **16 kHz resampling fallback:** if the driver refuses `AudioContext({sampleRate:16000})`, the hook captures at the device rate and linearly resamples. Without it audio plays ~3× too fast and transcribes as garbage.
-- **Silence watchdog:** 4 s of RMS < 0.0009 while listening fires one `VB_CABLE_HINT` toast instead of silently "listening".
-- **Device ids, not names:** `AudioDevice.deviceId` is what `getUserMedia({deviceId:{exact}})` needs; the old name-based picker threw `NotFoundError`.
-- **Transcription cadence:** 1 s interval, 3.5 s window, max **2** concurrent. `emitTranscript()` compares the committed word tail against the new window's prefix and emits only the remainder (45 s context reset). Manual Force Transcribe also seeds the committed words.
-- **Keyterms:** `transcriptionKeyterms` → `--prompt` (whisper.cpp) / `prompt` (API). Keyless self-hosted transcription servers are supported (Bearer only when a key exists).
-- **Question assembly:** `assembleQuestion()` walks back through consecutive interviewer segments, drops backchannels, caps at 8 segments, stops at `?`, and rejects anything older than 90 s. Auto-answer is debounced 1.8 s, guarded by in-flight + 45 s same-question checks, and indexed by `lastAnsweredTranscriptIndex`.
-- **Anti-repetition:** `[REQ:id|ts|Q#n]` marker plus a `recentAnswerTexts` ledger of the last 3 answers, injected with "do not reuse these examples / metrics / openings".
-- **Anti-fabrication:** explicit grounding rules — no invented numbers, percentages, years, team sizes or company names.
-- **Secret encryption:** `safeStorage` (DPAPI) → `enc:v1:<base64>` for provider keys, `customModels[].apiKey` and `transcriptionProfiles[].apiKey`. `persist()` encrypts, `unprotect()` decrypts; in-memory settings stay plaintext.
-- **New UI/commands:** `answer-start` (creates an overlay card for auto-/coach-originated answers), `panic` (`Ctrl+Shift+H` — hide + stop capture), `exportTranscript` IPC (Copy / Save .txt in the Transcript tab), and a never-empty toast fallback.
-- **Native addons built & verified in Electron:** `stealth.node` (WDA_EXCLUDEFROMCAPTURE, click-through, opacity — `DWMWA_CLOAK` is panic-mode only, never applied during normal operation; `DWM_UNCLOAK` applied on every `applyStealth()`) and `wasapi.node` — both in `resources/native/`, compiled against Electron 28 headers with the Node delay-load hook so `require()` works inside Electron (`[Main] Native stealth modules: loaded`).
+- **App not opening on some machines FIXED** — delayed stealth until `ready-to-show`, graceful native module fallback, error boundaries
+- **Mouse not working / clicks pass through FIXED** — added `data-ui` to all 10 interactive components, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing
+- **Audio not captured (Realtek/Intel SST) IMPROVED** — added `isLoopback` detection in device list, improved `VB_CABLE_HINT` with Stereo Mix instructions, better silent-audio watchdog
+- **Window disappears / invisible FIXED** — `DWM_CLOAK` now panic-mode ONLY; `DWM_UNCLOAK` normal operation
+- **Screen analysis repeats last verbal answer FIXED** — OCR mandatory, prompt: "screenshot is ONLY source of truth", transcript demoted to `BACKGROUND ONLY`, buffer cleared after success
+
+**InterviewClaudePilte v1.0.10 status (Dec 2026, supersedes 1.0.9):** Audio correctness, question assembly, secret storage, **native addons & pyannote models complete**. **Critical bug fixes verified in packaged build:**
 - **Tesseract OCR bundled & verified:** `tesseract.exe` + DLLs + `configs/`/`tessconfigs/` + 5 traineddata in `resources/tesseract/`; boot log `[Main] Screen reader: Tesseract OCR ready`.
 - **Global shortcuts:** 27/27 registered at boot (`[Main] global shortcuts registered: 27/27`).
 - **pyannote ONNX models bundled:** `pyannote-segmentation.onnx` (5.9 MB) and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`.

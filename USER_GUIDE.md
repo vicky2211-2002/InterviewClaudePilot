@@ -1,7 +1,7 @@
 # InterviewClaudePilte — User Guide
 
 How the software works, how to set it up, and what to do on interview day.
-Windows 10/11 x64 · version 1.0.10 · **Native addons & pyannote models ready**
+Windows 10/11 x64 · version 1.0.11 · **Native addons & pyannote models ready · All v1.0.10 fixes + 5 critical bug fixes**
 
 ---
 

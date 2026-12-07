@@ -1,6 +1,6 @@
 # InterviewClaudePilte — Engineering Guide
 
-Version 1.0.10 · Windows 10/11 x64 · Electron + React + TypeScript
+Version 1.0.11 · Windows 10/11 x64 · Electron + React + TypeScript
 
 This is the technical reference for the shipped code. It explains how audio
 becomes text, how text becomes an answer, what is encrypted, what is verified,

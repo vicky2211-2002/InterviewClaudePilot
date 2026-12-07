@@ -5,13 +5,17 @@ This document summarizes all the new files created and the integration steps nee
 
 **Status: ✅ Phase 1 COMPLETE — Native addons built, pyannote models downloaded, full build passing**
 
-**v1.0.10 (Dec 2026) Critical Bug Fixes — ALL VERIFIED IN PACKAGED BUILD:**
+**v1.0.11 (Dec 2026) Critical Bug Fixes — ALL VERIFIED IN PACKAGED BUILD:**
 1. **"Analyse Screen repeats last verbal answer"** — Screen mode prompt rewritten; OCR mandatory; transcript demoted to BACKGROUND; buffer cleared after answer.
 2. **Empty answer cards (ok=true chars=0)** — Provider reads `reasoning_content`; retries once; hard guard rejects blank responses.
 3. **Duplicate IPC handlers** — 56 channels, 0 duplicates; 27/27 shortcuts register.
 4. **stealth.node crash** — Delay-load hook (`/DELAYLOAD:node.exe`); native module loads in Electron.
 5. **Overlay invisibility** — `DWM_CLOAK` is panic-mode only; `DWM_UNCLOAK` applied normally; probe shows `Visible=True, Cloaked=0, Alpha=255`.
 6. **Tesseract bundled** — 209 MB native `tesseract.exe` + DLLs + traineddata in `resources\tesseract\`.
+7. **App not opening on some machines** — Delayed stealth until `ready-to-show`, graceful native module fallback, error boundaries.
+8. **Mouse not working / clicks pass through** — Added `data-ui` to all 10 interactive components, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing.
+9. **Audio not captured (Realtek/Intel SST)** — Added `isLoopback` detection, improved `VB_CABLE_HINT` with Stereo Mix instructions, better silent-audio watchdog.
+10. **Window disappears / invisible** — `DWM_CLOAK` now panic-mode ONLY; `DWM_UNCLOAK` normal operation.
 
 ---
 

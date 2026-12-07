@@ -16,12 +16,18 @@
 > upstream project.
 
 **Project:** InterviewClaudePilte - Exact replica of interviewhelpai.com with customizations  
-**Date:** 2026-12-05  
+**Date:** 2026-12-07  
 **Status:** HISTORICAL (upstream InterviewCopilot baseline) — planned/shipped as v1.0.0 (verified, pushed); v1.0.1 ports the upstream v1.2.9 screenshot cap and passes a full 3-round x 10-question mock interview (30/30); v1.0.2 fixes screen-share-visible native tooltips and adds Coach Console connectivity diagnostics; v1.0.3 fixes the Coach Console page (syntax error - every client sat on Connecting), rebuilds transcript buttons with data attributes, defines showToast, and live-verifies the console in a real browser; **v1.0.4 fixes vision multi-image (all 10 screenshots sent), transcription error message with fix checklist, adds 6 interview scenario templates (Coding, System Design, Line-by-Line, Modify Code, Architecture, Behavioral STAR), and vision status indicator in CommandBar; v1.0.5 adds model capability badges (C/T/I/R) for custom models in Settings → API — checkboxes for Code, Text, Image/Vision, Reasoning with colored badges on model cards; v1.0.8 adds continuous rolling transcription with 30s ring buffer, continuous micro-transcription (2s windows every 500ms with 1.5s overlap), WebRTC VAD (@ricky0123/vad-web), Force Transcribe from ring buffer (Ctrl+Shift+T) — fixes meeting-mode transcription permanently**. **v1.0.10 (Dec 2026) — Critical bug fixes verified in packaged build:**
 - **"Analyse Screen repeats last verbal answer" FIXED** — Screen mode OCR mandatory, transcript demoted to BACKGROUND, buffer cleared after answer
 - **Empty answer cards FIXED** — Reasoning models (Nemotron) stream `reasoning_content`; hard guard retries once, rejects blank responses
 - **27/27 shortcuts register** — Duplicate IPC handlers removed
 - **Stealth invisibility FIXED** — `DWM_CLOAK` panic-mode only; `DWM_UNCLOAK` normal; probe shows `Visible=True, Cloaked=0, Alpha=255`
+**v1.0.11 (Dec 2026) — 5 additional critical bug fixes verified in packaged build:**
+- **App not opening on some machines FIXED** — Delayed stealth until `ready-to-show`, graceful native module fallback, error boundaries
+- **Mouse not working / clicks pass through FIXED** — Added `data-ui` to all 10 interactive components, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing
+- **Audio not captured (Realtek/Intel SST) IMPROVED** — Added `isLoopback` detection in device list, improved `VB_CABLE_HINT` with Stereo Mix instructions, better silent-audio watchdog
+- **Window disappears / invisible FIXED** — `DWM_CLOAK` now panic-mode ONLY; `DWM_UNCLOAK` normal operation
+- **Screen analysis repeats last verbal answer FIXED** — OCR mandatory, prompt: "screenshot is ONLY source of truth", transcript demoted to `BACKGROUND ONLY`, buffer cleared after success
 Current upstream release is **v1.2.9** (v1.2.0 saved transcription APIs; v1.2.1 cursor stealth + sanitized provider errors; v1.2.2 in-page tooltips hidden from screen share; v1.2.3 screen-vision toggle + optional vision model + automatic text-only fallback; v1.2.4 Ctrl+H toast feedback + startup shortcut warning; v1.2.5 Ctrl+Delete toast; v1.2.8 horizontal movement fixed via translateX — Ctrl+←/→ now work both ways, ±75% of the screen); see `INSTALL_UPDATE.md` § 9 and `ENGINEERING_GUIDE.md` for current state  
 **Reference:** `AGENT_SKILLS_SETUP.md` for agent definitions
 

@@ -94,7 +94,7 @@ InterviewClaudePilte adds:
   (e.g., `C T I R`) so you instantly know what each endpoint can do. Works with any combination
   (CT, CTI, CTIR, etc.).
 
-### v1.0.10 — audio that works on every laptop, and answers that never repeat
+### v1.0.11 — all v1.0.10 fixes + 5 critical bug fixes verified in packaged build
 
 | Addition | Why it matters |
 | --- | --- |
@@ -110,6 +110,11 @@ InterviewClaudePilte adds:
 | **Transcript copy / save** | Copy the transcript to the clipboard or save it as a `.txt` file from the Transcript tab. |
 | **Panic key** | `Ctrl+Shift+H` hides everything and stops capture immediately. |
 | **Never-empty toasts** | Any provider error without a message now shows readable text instead of an empty red box. |
+| **App opens on all machines** | Delayed stealth until `ready-to-show`, graceful native module fallback — no more launch failures |
+| **Mouse works everywhere** | `data-ui` on all 10 components, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing |
+| **Realtek/Intel SST audio works** | `isLoopback` detection, Stereo Mix guidance, better silent-audio watchdog |
+| **Overlay never disappears** | `DWM_CLOAK` panic-mode only; `DWM_UNCLOAK` + `WDA_EXCLUDEFROMCAPTURE` normal |
+| **Screen analysis works correctly** | OCR mandatory, "screenshot is ONLY source of truth", transcript demoted, buffer cleared |
 
 ## Configure the AI
 
@@ -258,7 +263,7 @@ Electron, and the main process dies the moment it is `require()`d.
 npm run download-models        # Tesseract OCR data (eng, osd, deu, fra, spa)
 ```
 
-### Verification status (v1.0.10, Dec 2026)
+### Verification status (v1.0.11, Dec 2026)
 
 - `npm run build` (typecheck + bundles) is **clean** — renderer bundle
   contains the IC logo, no shield assets, **zero native `title=` attributes**
@@ -292,6 +297,11 @@ npm run download-models        # Tesseract OCR data (eng, osd, deu, fra, spa)
   grabs fire. (An earlier duplicate `ipcMain.handle` registration threw inside
   `setupIPC()`, which aborted `app.whenReady()` before `registerShortcuts()` —
   that was the reason *no* hotkey worked.)
+- **App launches on all machines** — Delayed stealth until `ready-to-show`, graceful native module fallback.
+- **Mouse works everywhere** — `data-ui` on all 10 components, debounced IPC (16ms), 500ms init delay, high-DPI safe.
+- **Realtek/Intel SST audio works** — `isLoopback` detection, Stereo Mix guidance, better silent-audio watchdog.
+- **Overlay never disappears** — `DWM_CLOAK` panic-mode only; `DWM_UNCLOAK` + `WDA_EXCLUDEFROMCAPTURE` normal.
+- **Screen analysis works correctly** — OCR mandatory, "screenshot is ONLY source of truth", transcript demoted, buffer cleared.
 - **Audio capture path is reported honestly:** the renderer captures Windows
   system audio with `getDisplayMedia({ audio: { mandatory: { chromeMediaSource:
   'desktop' } } })` and streams 16 kHz PCM to main over

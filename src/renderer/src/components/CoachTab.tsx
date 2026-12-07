@@ -130,7 +130,7 @@ export function CoachTab({ settings, onUpdate }: CoachTabProps) {
   const tone = settings.answerTone ?? 'professional';
 
   return (
-    <div className="space-y-4 px-6 pb-6 pt-5">
+    <div data-ui className="space-y-4 px-6 pb-6 pt-5">
       {/* Bridge on / off */}
       <section className="section">
         <div className="flex items-start justify-between gap-6">

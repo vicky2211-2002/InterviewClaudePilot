@@ -274,7 +274,7 @@ export function ApiTab({ settings, onUpdate }: ApiTabProps) {
   };
 
   return (
-    <div className="space-y-4 px-6 pb-6 pt-5">
+    <div data-ui className="space-y-4 px-6 pb-6 pt-5">
       {/* Model */}
       <section className="section">
         <h3 className="text-[16px] font-semibold text-gray-900">AI Response Model</h3>

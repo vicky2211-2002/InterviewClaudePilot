@@ -90,7 +90,7 @@ export function TranscriptTab({ transcript }: TranscriptTabProps) {
   };
 
   return (
-    <div className="px-6 pb-6 pt-5">
+    <div data-ui className="px-6 pb-6 pt-5">
       <div className="flex items-center justify-between gap-4">
         <div>
           <h3 className="text-[16px] font-semibold text-gray-900">Live Transcript</h3>

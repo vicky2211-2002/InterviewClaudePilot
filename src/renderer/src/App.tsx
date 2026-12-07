@@ -110,17 +110,39 @@ export default function App() {
   // ------------------------------------------------------- click-through
   useEffect(() => {
     let ignoring = true;
+    let lastSent = true;
+    let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let initialized = false;
+
+    // Delay initial click-through setup to let React render all data-ui elements
+    const initTimer = setTimeout(() => {
+      initialized = true;
+    }, 500);
+
     const onMove = (event: MouseEvent) => {
+      if (!initialized) return;
+      
+      // Handle high-DPI: use clientX/Y which are in CSS pixels
       const element = document.elementFromPoint(event.clientX, event.clientY) as HTMLElement | null;
       const interactive = Boolean(element?.closest('[data-ui]'));
       const shouldIgnore = !interactive;
-      if (shouldIgnore !== ignoring) {
-        ignoring = shouldIgnore;
-        window.electronAPI.setIgnoreMouse(shouldIgnore);
+      
+      // Debounce IPC calls to avoid flooding main process
+      if (shouldIgnore !== lastSent) {
+        lastSent = shouldIgnore;
+        if (debounceTimer) clearTimeout(debounceTimer);
+        debounceTimer = setTimeout(() => {
+          window.electronAPI.setIgnoreMouse(shouldIgnore);
+        }, 16); // ~60fps max
       }
     };
-    window.addEventListener('mousemove', onMove);
-    return () => window.removeEventListener('mousemove', onMove);
+
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => {
+      clearTimeout(initTimer);
+      if (debounceTimer) clearTimeout(debounceTimer);
+      window.removeEventListener('mousemove', onMove);
+    };
   }, []);
 
   // ------------------------------------------------------------- timer

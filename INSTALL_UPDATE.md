@@ -12,7 +12,7 @@
 > Historical note: this guide was adapted from the upstream **InterviewCopilot**
 > project. Version numbers referenced below (up to v1.2.9) and verification
 > results describe the upstream baseline; this project keeps its own version line
-> (`package.json`, currently `1.0.10`). Where the upstream docs mentioned a
+> (`package.json`, currently `1.0.11`). Where the upstream docs mentioned a
 > prebuilt installer, note that this repo does not ship one — build your own with
 > `npm run package`.
 
@@ -89,29 +89,18 @@ The `/S` flag runs the NSIS installer silently. The app installs to
 3. Your settings and models are preserved — the installer only overwrites program files.
 4. Launch the app and confirm **footer/version** shows the new version and that your saved custom models are still present in **Settings → API**.
 
-> **What's new in v1.0.10 (Dec 2026):** audio that works on laptops where
-> loopback returns silence (dual source modes + VB-Cable input mode, headphone
-> monitoring, 16 kHz resampling fallback, 4 s silence watchdog), transcripts
-> that do not repeat (overlap de-duplication, turn-based question assembly,
-> 1.8 s auto-answer debounce, one answer per distinct question), answers that do
-> not invent metrics (grounding rules + used-story ledger), keyterms for names
-> and jargon, API keys encrypted at rest with DPAPI (`enc:v1:`), transcript
-> copy / save, and a panic key (`Ctrl+Shift+H`). **Critical bug fixes:**
-> - **"Analyse Screen repeats last verbal answer" FIXED** — screen mode now OCRs
->   the screenshot, treats it as the ONLY source of truth, demotes transcript to
->   BACKGROUND, and clears the screenshot buffer after each analysis.
-> - **Empty answer cards FIXED** — reasoning models (Nemotron) now stream
->   `reasoning_content`; hard guard retries once and rejects blank responses.
+> **What's new in v1.0.11 (Dec 2026):** all v1.0.10 fixes plus **5 additional critical fixes** verified in packaged build:
+> - **App not opening on some machines FIXED** — delayed stealth until `ready-to-show`, graceful native module fallback, error boundaries
+> - **Mouse not working / clicks pass through FIXED** — added `data-ui` to all 10 interactive components, debounced IPC (16ms), 500ms init delay, high-DPI safe hit-testing
+> - **Audio not captured (Realtek/Intel SST) IMPROVED** — added `isLoopback` detection in device list, improved `VB_CABLE_HINT` with Stereo Mix instructions, better silent-audio watchdog
+> - **Window disappears / invisible FIXED** — `DWM_CLOAK` now panic-mode ONLY; `DWM_UNCLOAK` normal operation
+> - **Screen analysis repeats last verbal answer FIXED** — OCR mandatory, prompt: "screenshot is ONLY source of truth", transcript demoted to `BACKGROUND ONLY`, buffer cleared after success
+> 
+> **All v1.0.10 fixes included:** audio that works on laptops where loopback returns silence (dual source modes + VB-Cable input mode, headphone monitoring, 16 kHz resampling fallback, 4 s silence watchdog), transcripts that do not repeat (overlap de-duplication, turn-based question assembly, 1.8 s auto-answer debounce, one answer per distinct question), answers that do not invent metrics (grounding rules + used-story ledger), keyterms for names and jargon, API keys encrypted at rest with DPAPI (`enc:v1:`), transcript copy / save, and a panic key (`Ctrl+Shift+H`). **Critical bug fixes:**
+> - **"Analyse Screen repeats last verbal answer" FIXED** — screen mode now OCRs the screenshot, treats it as the ONLY source of truth, demotes transcript to BACKGROUND, and clears the screenshot buffer after each analysis.
+> - **Empty answer cards FIXED** — reasoning models (Nemotron) now stream `reasoning_content`; hard guard retries once and rejects blank responses.
 > - **27/27 shortcuts register** — duplicate IPC handlers removed.
-> **Native addons:** `stealth.node` (WDA_EXCLUDEFROMCAPTURE, `DWM_UNCLOAK` normal,
-> `DWM_CLOAK` panic-mode only, click-through, opacity) and `wasapi.node` in
-> `resources/native/`, compiled against Electron 28 headers with the Node
-> delay-load hook so they load inside Electron. **Tesseract OCR is bundled**
-> (`tesseract.exe` + DLLs + 5 traineddata in `resources/tesseract/`).
-> **pyannote ONNX models:** `pyannote-segmentation.onnx`
-> (5.9 MB) and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`.
-> Upgrading preserves settings; API keys written by older versions are encrypted
-> in place on first save.
+> **Native addons:** `stealth.node` (WDA_EXCLUDEFROMCAPTURE, `DWM_UNCLOAK` normal, `DWM_CLOAK` panic-mode only, click-through, opacity) and `wasapi.node` in `resources/native/`, compiled against Electron 28 headers with the Node delay-load hook so they load inside Electron. **Tesseract OCR is bundled** (`tesseract.exe` + DLLs + 5 traineddata in `resources/tesseract/`). **pyannote ONNX models:** `pyannote-segmentation.onnx` (5.9 MB) and `pyannote-embedding.onnx` (17.4 MB) in `resources/models/`. Upgrading preserves settings; API keys written by older versions are encrypted in place on first save.
 
 > **Note (upstream InterviewCopilot baseline — v1.1.0 through v1.2.9):** v1.1.0 added the transcription provider switch (Local/API), v1.1.1 verified both providers end‑to‑end, v1.2.0 adds **saved transcription endpoints** (add / edit / use / delete multiple STT APIs in Settings → API → Transcription), and v1.2.1 makes the overlay undetectable to cursor tracking (plain arrow cursor everywhere, no hand/pointer/I-beam changes over invisible widgets) and sanitizes provider errors so no API key can appear in the UI. v1.2.2 replaces every native hover tooltip (e.g. "Click to open dashboard") with in-page ones hidden by the capture protection — native OS tooltips were visible on screen shares. v1.2.3 adds a Screen vision toggle + optional vision model in Settings, and automatically falls back to a text-only answer when a model rejects screenshots (e.g. vLLM without --enable-multimodal). v1.2.4 makes Ctrl+H confirm each captured screenshot with a toast ("Screenshot captured (n/5)") and toasts at startup if a global shortcut could not register (e.g. another app claimed it) — previously both were silent. v1.2.5 adds the same confirmation toast to Ctrl+Delete ("Screenshot deleted (n left)" / "No screenshots to delete") — the shortcut and the in-app delete now share one code path. v1.2.6 changes Ctrl+←/→ horizontal movement from a hardcoded ±400 px to a dynamic ±25% of the screen work-area width, and clamps any stored legacy offset at startup. v1.2.7 reverts the v1.2.6 movement change at the user's request — Ctrl+←/→ is back to the hardcoded ±400 px with no startup clamp; the ±25%-of-screen dynamic cap is retired. v1.2.8 fixes horizontal movement for real: the renderer used CSS `padding-left`, which cannot go negative, so Ctrl+← never rendered (only Ctrl+→ worked). The overlay now slides via `transform: translateX` with a 120 ms transition, and the travel limit is ±75% of the screen work-area width in both directions. The installer picks up the updated renderer automatically. Upgrading from ≤ v1.1.x seeds your existing flat API configuration (e.g. the Groq `whisper-large-v3` setup) into a saved profile named `whisper-large-v3` on first launch — nothing is lost.
 
