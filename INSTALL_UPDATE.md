@@ -163,8 +163,48 @@ For a full end-to-end answer-pipeline check (no paid key required), see
 | Transcription API fails with 404 | Wrong base URL | The path `/audio/transcriptions` is appended automatically — set Base URL to the `/v1` root, e.g. `https://api.openai.com/v1`, not to the full endpoint |
 | Build fails for source | Missing node_modules or TypeScript error | `npm ci && npm run build` |
 | Installer doesn't appear in Program Files | Expected for per-user install | It installs under `%LOCALAPPDATA%\Programs`, not `C:\Program Files` |
+| **App won't start / no window appears** | Native module failed to load, missing Tesseract, or stealth init crash | **Run from terminal to see real error:**<br>`& "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\SystemHost.exe" 2>&1`<br>Look for: `[Stealth] Loaded Windows native module`, `[ScreenReader] Found Tesseract`, `[Main] global shortcuts registered: 27/27` |
+| **Audio not captured (Realtek/Intel SST)** | Loopback blocked on laptop | **Settings → API → Audio Sources → System audio source = "Input device (VB-Cable)"** → Device = "Stereo Mix" (enable in Windows Sound → Recording → Show Disabled Devices) or "CABLE Output" (if VB-Cable installed) |
+| **Overlay invisible / disappears** | DWM_CLOAK applied during normal operation | v1.0.11+ fixes this. If persists: Settings → Ultra Undetectable Mode → OFF, or press `Ctrl+\` to toggle |
+| **Mouse clicks pass through / not working** | Missing `data-ui` on components, click-through race | v1.0.11+ adds `data-ui` to all 10 components. Press `Ctrl+\` twice to reset. |
 
 ---
+
+### 🛠️ **Debug It Yourself with OpenCode (Recommended)**
+
+**Best way to diagnose and fix issues yourself:**
+
+```powershell
+# 1. Install OpenCode on your machine
+winget install OpenCode.OpenCode
+# or download from https://opencode.ai
+
+# 2. Open project folder
+cd C:\Users\Shivani Babar\interviewclaudepilte
+opencode
+
+# 3. Ask OpenCode to diagnose:
+# "App won't start on Mi laptop. Run SystemHost.exe and show me the actual error"
+# "Audio not captured on ASUS ROG Realtek. Check useAudioCapture.ts and AudioCaptureManager.ts"
+# "Overlay mouse clicks pass through. Check data-ui attributes and click-through logic"
+
+# OpenCode will:
+# - Run the app and capture real stdout/stderr
+# - Search codebase for root cause
+# - Apply fixes and rebuild
+# - Test in packaged build
+```
+
+**Why OpenCode?**
+- Runs the actual packaged app (`SystemHost.exe`) and captures real stdout/stderr
+- Searches entire codebase for root causes (native modules, audio hooks, click-through, stealth)
+- Applies fixes directly to source files
+- Rebuilds and tests in packaged build automatically
+- No manual copy-paste of logs needed
+
+---
+
+## 6. Building the installer from source (for developers)
 
 ## 6. Building the installer from source (for developers)
 

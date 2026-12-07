@@ -437,6 +437,35 @@ Manual audio checks (the part automation cannot cover):
 
 ---
 
+## 🛠️ Debug It Yourself with OpenCode (Best Way)
+
+**Don't guess — let OpenCode diagnose and fix it:**
+
+```powershell
+# 1. Install OpenCode
+winget install OpenCode.OpenCode
+# or https://opencode.ai
+
+# 2. Open project
+cd C:\Users\Shivani Babar\interviewclaudepilte
+opencode
+
+# 3. Ask OpenCode to diagnose & fix:
+# "Run SystemHost.exe and show me why it won't start on Mi laptop"
+# "Audio not captured on ASUS ROG Realtek. Fix useAudioCapture.ts and AudioCaptureManager.ts"
+# "Mouse clicks pass through overlay. Fix click-through logic in App.tsx"
+# "Overlay disappears. Check StealthManager.applyStealth and DWM_CLOAK logic"
+```
+
+**What OpenCode does automatically:**
+- Runs `SystemHost.exe` and captures **real stdout/stderr** (not browser console)
+- Searches entire codebase for root cause (native modules, audio hooks, click-through, stealth)
+- Applies fixes directly to source files
+- Runs `npm run build && npm run package` and verifies in packaged build
+- No manual log copy-paste needed
+
+---
+
 ## 10. Known limitations and roadmap
 
 Shipped in 1.0.10: dual audio source modes, monitoring, silence watchdog, 16 kHz

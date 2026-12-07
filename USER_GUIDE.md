@@ -318,8 +318,43 @@ browser. Nothing leaves your LAN.
 | Coach console "Connecting…" | See §7.3 |
 | Coach console Disconnected / wrong PIN | PIN rotates each start; refresh and enter the current PIN |
 | Tray icon missing | Restart the app; check the installer finished |
+| **App won't open / crashes on start** | Run from terminal to see real error: `& "$env:LOCALAPPDATA\Programs\InterviewClaudePilte\SystemHost.exe" 2>&1` — look for `[Stealth] Loaded Windows native module`, `[ScreenReader] Found Tesseract`, `[Main] global shortcuts registered: 27/27` |
+| **Audio not working on ASUS ROG / Realtek / Intel SST** | Settings → API → Audio Sources → System audio source = **Input device (VB-Cable)** → Device = **Stereo Mix** (enable in Windows Sound → Recording → Show Disabled Devices) or **CABLE Output** |
+| **Mouse clicks pass through / not working** | Press `Ctrl+\` twice to reset. v1.0.11+ has `data-ui` on all 10 components with debounced click-through |
+| **Window disappears randomly** | Press `Ctrl+\` to restore. v1.0.11+ only uses `DWM_CLOAK` in panic mode |
 
 ---
+
+### 🛠️ Fix It Yourself with OpenCode (Best Way)
+
+**Don't wait for fixes — diagnose and fix it yourself:**
+
+```powershell
+# 1. Install OpenCode
+winget install OpenCode.OpenCode
+# or download from https://opencode.ai
+
+# 2. Open project
+cd C:\Users\Shivani Babar\interviewclaudepilte
+opencode
+
+# 3. Ask OpenCode to diagnose & fix:
+# "App won't start on Mi laptop. Run SystemHost.exe and show me the actual error"
+# "Audio not captured on ASUS ROG Realtek. Fix useAudioCapture.ts and AudioCaptureManager.ts"
+# "Mouse clicks pass through overlay. Fix click-through logic in App.tsx"
+# "Overlay disappears. Check StealthManager.applyStealth and DWM_CLOAK logic"
+```
+
+**What OpenCode does automatically:**
+- Runs `SystemHost.exe` and captures **real stdout/stderr** (not browser console)
+- Searches entire codebase for root cause (native modules, audio hooks, click-through, stealth)
+- Applies fixes directly to source files
+- Runs `npm run build && npm run package` and verifies in packaged build
+- No manual log copy-paste needed
+
+---
+
+## 10. Documentation map
 
 ## 10. Documentation map
 
